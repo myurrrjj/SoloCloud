@@ -1,79 +1,138 @@
+
 package com.example.solocloud.storage
 
 import android.content.Context
-import android.provider.Settings.Global.putString
+import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.example.solocloud.dto.ServerConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
+@Suppress("DEPRECATION")
 actual class SecureStorage(context: Context) {
+
+    private val appContext = context.applicationContext
+
     private val json = Json {
         ignoreUnknownKeys = true
     }
 
-    private val masterKey = MasterKey.Builder(context)
-        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-        .build()
+    private val preferences: SharedPreferences by lazy {
+        val masterKey = MasterKey.Builder(appContext)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
 
-    private val preferences = EncryptedSharedPreferences.create(
-        context,
-        "solocloud_secure_storage",
-        masterKey,
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-    )
+        EncryptedSharedPreferences.create(
+            appContext,
+            PREFERENCES_NAME,
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
+
+    private suspend fun <T> withStorageLock(
+        block: () -> T
+    ): T = withContext(Dispatchers.IO) {
+        processMutex.withLock {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SecureStorageException) {
+                throw e
+            } catch (e: Exception) {
+                throw SecureStorageException(
+                    "Android secure storage operation failed",
+                    e
+                )
+            }
+        }
+    }
+
+    private fun SharedPreferences.Editor.commitOrThrow() {
+        if (!commit()) {
+            throw SecureStorageException(
+                "Failed to persist secure preferences"
+            )
+        }
+    }
 
     actual suspend fun saveToken(token: String) {
-        preferences.edit()
-            .putString(KEY_TOKEN, token)
-            .apply()
+        withStorageLock {
+            preferences.edit()
+                .putString(KEY_TOKEN, token)
+                .commitOrThrow()
+        }
     }
+
+    actual suspend fun getToken(): String? =
+        withStorageLock {
+            preferences.getString(KEY_TOKEN, null)
+        }
 
     actual suspend fun clearToken() {
-        preferences.edit()
-            .remove(KEY_TOKEN)
-            .apply()
+        withStorageLock {
+            preferences.edit()
+                .remove(KEY_TOKEN)
+                .commitOrThrow()
+        }
     }
 
-    actual suspend fun saveServerConfig(config: ServerConfig) {
-        preferences.edit()
-            .putString(
-                KEY_SERVER_CONFIG,
-                json.encodeToString(config)
-            )
-            .apply()
+    actual suspend fun saveServerConfig(
+        config: ServerConfig
+    ) {
+        withStorageLock {
+            preferences.edit()
+                .putString(
+                    KEY_SERVER_CONFIG,
+                    json.encodeToString(config)
+                )
+                .commitOrThrow()
+        }
     }
 
-    actual suspend fun getToken(): String? {
-        return preferences.getString(KEY_TOKEN, null)
-    }
-
-
-
-    actual suspend fun getServerConfig(): ServerConfig? {
-        val stored = preferences.getString(KEY_SERVER_CONFIG, null)
-            ?: return null
-
-        return json.decodeFromString<ServerConfig>(stored)
-    }
-
+    actual suspend fun getServerConfig(): ServerConfig? =
+        withStorageLock {
+            preferences.getString(KEY_SERVER_CONFIG, null)
+                ?.let {
+                    json.decodeFromString<ServerConfig>(it)
+                }
+        }
 
     actual suspend fun saveJwtSecret(secret: String) {
-        preferences.edit()
-            .putString(KEY_JWT_SECRET,secret)
-            .apply()
+        withStorageLock {
+            preferences.edit()
+                .putString(KEY_JWT_SECRET, secret)
+                .commitOrThrow()
+        }
     }
 
-    actual suspend fun getJwtSecret(): String? {
-        return preferences.getString(KEY_JWT_SECRET,null)
+    actual suspend fun getJwtSecret(): String? =
+        withStorageLock {
+            preferences.getString(KEY_JWT_SECRET, null)
+        }
+
+    actual suspend fun getOrCreateJwtSecret(
+        generate: () -> String
+    ): String = withStorageLock {
+        preferences.getString(KEY_JWT_SECRET, null)
+            ?: generate().also { secret ->
+                preferences.edit()
+                    .putString(KEY_JWT_SECRET, secret)
+                    .commitOrThrow()
+            }
     }
-
-
-
-
 
     private companion object {
+        val processMutex = Mutex()
+
+        const val PREFERENCES_NAME = "solocloud_secure_storage"
         const val KEY_TOKEN = "jwt_token"
         const val KEY_SERVER_CONFIG = "server_config"
         const val KEY_JWT_SECRET = "jwt_secret"

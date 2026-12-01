@@ -1,24 +1,32 @@
+
 [versions]
-agp = "9.0.1"
-android-compileSdk = "36"
+agp = "9.1.1"
+
+android-compileSdk = "37"
 android-minSdk = "24"
 android-targetSdk = "36"
+
+kotlin = "2.4.21"
+kotlinx-coroutines = "1.11.0"
+kotlinx-serialization = "1.13.0"
+
+composeMultiplatform = "1.12.2"
+material3 = "1.12.0-alpha03"
+
 androidx-activity = "1.13.0"
 androidx-appcompat = "1.8.0"
-androidx-core = "1.13.1"
-androidx-espresso = "3.7.0"
+androidx-core = "1.19.1"
 androidx-lifecycle = "2.11.0"
-androidx-testExt = "1.3.0"
-composeMultiplatform = "1.11.1"
-junit = "4.13.2"
-kotlin = "2.4.10"
-kotlinx-coroutines = "1.11.0"
-ktor = "3.5.2"
-logback = "1.6.3"
 androidx-securityCrypto = "1.1.0"
-material3 = "1.11.0-alpha07"
-kotlinx-serialization = "1.9.0"
-javaJwt = "4.4.0"
+
+ktor = "3.6.2"
+logback = "1.6.8"
+javaJwt = "4.6.2"
+
+junit = "4.13.2"
+androidx-espresso = "3.7.0"
+androidx-testExt = "1.3.0"
+
 
 
 [libraries]
@@ -63,7 +71,7 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }
-androidMultiplatformLibrary = { id = "com.android.library", version.ref = "agp" }
+androidMultiplatformLibrary = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
 composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlinJvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

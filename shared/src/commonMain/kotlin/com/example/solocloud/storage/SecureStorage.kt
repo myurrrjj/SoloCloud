@@ -2,14 +2,25 @@ package com.example.solocloud.storage
 
 import com.example.solocloud.dto.ServerConfig
 
+
+
+class SecureStorageException(
+    message: String,
+    cause: Throwable? = null
+) : Exception(message, cause)
+
+
 expect class SecureStorage {
 
-    suspend fun saveToken(token : String)
-    suspend fun getToken():String?
+    suspend fun saveToken(token: String)
+    suspend fun getToken(): String?
     suspend fun clearToken()
-    suspend fun saveServerConfig(config:ServerConfig)
+    suspend fun saveServerConfig(config: ServerConfig)
     suspend fun getServerConfig(): ServerConfig?
-    suspend fun saveJwtSecret(secret:String)
-    suspend fun getJwtSecret():String?
+    suspend fun saveJwtSecret(secret: String)
+    suspend fun getJwtSecret(): String?
+    suspend fun getOrCreateJwtSecret(
+        generate: () -> String
+    ): String
 
 }

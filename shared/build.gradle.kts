@@ -1,3 +1,4 @@
+
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -7,7 +8,11 @@ plugins {
 }
 
 kotlin {
-    androidTarget {
+    android {
+        namespace = "com.example.solocloud.shared"
+        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        minSdk = libs.versions.android.minSdk.get().toInt()
+
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
         }
@@ -28,25 +33,15 @@ kotlin {
             implementation(libs.ktor.clientAuth)
             implementation(libs.ktor.serializationKotlinxJson)
         }
+
         androidMain.dependencies {
             implementation(libs.ktor.clientOkhttp)
             implementation(libs.kotlinx.coroutines.android)
             implementation(libs.androidx.security.crypto)
         }
+
         jvmMain.dependencies {
             implementation(libs.ktor.clientCio)
         }
-    }
-}
-
-android {
-    namespace = "com.example.solocloud.shared"
-    compileSdk = libs.versions.android.compileSdk.get().toInt()
-    defaultConfig {
-        minSdk = libs.versions.android.minSdk.get().toInt()
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
     }
 }
