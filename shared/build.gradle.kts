@@ -43,5 +43,9 @@ kotlin {
         jvmMain.dependencies {
             implementation(libs.ktor.clientCio)
         }
+
+        jvmTest.dependencies {
+            implementation(libs.kotlin.testJunit)
+        }
     }
 }

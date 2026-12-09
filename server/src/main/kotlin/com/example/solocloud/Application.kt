@@ -26,8 +26,7 @@ data class HealthResponse(
 
 fun main() {
     val secureStorage = SecureStorage()
-
-    val state = ServerBootstrapper(SecureStorage()).bootstrap()
+    val state = ServerBootstrapper(secureStorage).bootstrap()
     val jwtManager = JwtManager(loadOrCreateJwtSecret(secureStorage))
     val pairingManager = PairingManager()
 
@@ -67,5 +66,7 @@ fun Application.module(
 }
 
 private fun loadOrCreateJwtSecret(storage: SecureStorage):String = runBlocking {
-    storage.getJwtSecret()?: JwtManager.generateSecret().also { storage.saveJwtSecret(it) }
+    storage.getOrCreateJwtSecret {
+        JwtManager.generateSecret()
+    }
 }
