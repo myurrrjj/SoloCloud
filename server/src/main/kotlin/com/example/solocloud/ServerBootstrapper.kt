@@ -2,7 +2,6 @@ package com.example.solocloud
 
 import com.example.solocloud.dto.ServerConfig
 import com.example.solocloud.storage.SecureStorage
-import io.ktor.http.DEFAULT_PORT
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.IOException
 import java.net.InetSocketAddress
@@ -11,21 +10,26 @@ import java.net.ServerSocket
 data class ServerRuntimeState(
     val address: String,
     val port: Int,
-    val rootFolder: String
+    val rootFolder: String,
+    val availableAddresses: List<String> = listOf(address)
 )
 
 class ServerBootstrapper(private val secureStorage: SecureStorage) {
     fun bootstrap(): ServerRuntimeState {
-        val lanAddress = NetworkUtils.detectLanAddress()
-            ?: throw IllegalStateException("No LAN address found. Are you connected to Wifi?")
+        val availableAddresses = NetworkUtils.listLanCandidates()
+        val lanAddress = availableAddresses.firstOrNull()
+            ?: throw IllegalStateException(
+                "No eligible local IPv4 address found. " +
+                        "Connect to Wi-Fi, Ethernet or a hotspot."
+            )
         val config = loadOrCreateConfig(lanAddress)
         val port = findAvailablePort(config.port)
-
-
         return ServerRuntimeState(
             address = lanAddress,
             port = port,
-            rootFolder = config.rootFolder
+            rootFolder = config.rootFolder,
+            availableAddresses = availableAddresses
+
         )
     }
 
@@ -63,7 +67,8 @@ class ServerBootstrapper(private val secureStorage: SecureStorage) {
     } catch (e: IOException) {
         false
     }
-    private companion object{
+
+    private companion object {
         const val DEFAULT_PORT = 8080
         const val MAX_PORT_ATTEMPTS = 20
     }
