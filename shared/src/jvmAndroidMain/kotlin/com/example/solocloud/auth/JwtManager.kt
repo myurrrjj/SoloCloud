@@ -54,15 +54,17 @@ class JwtManager(
             id.takeIf {
                 UUID.fromString(it).toString() == it
             }
-        } catch (_: JwtException) {
+        } catch (e: JwtException) {
+            System.err.println("SoloCloud JWT rejected (JwtException): ${e.javaClass.simpleName}: ${e.message}")
             null
-        } catch (_: IllegalArgumentException) {
+        } catch (e: IllegalArgumentException) {
+            System.err.println("SoloCloud JWT rejected (IllegalArgument): ${e.message}")
             null
         }
     }
 
     companion object {
-        const val TOKEN_LIFETIME_MILLIS = 60L * 60 * 1000
+        const val TOKEN_LIFETIME_MILLIS = 30L * 24 * 60 * 60 * 1000
 
         fun generateSecret(): String {
             val bytes = ByteArray(32)

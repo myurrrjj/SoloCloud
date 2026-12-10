@@ -79,7 +79,7 @@ suspend fun PeerClient.uploadFile(
         header(HttpHeaders.Authorization, "Bearer $jwt")
         timeout {
             requestTimeoutMillis = Long.MAX_VALUE
-            socketTimeoutMillis = 30_000
+            socketTimeoutMillis = Long.MAX_VALUE
         }
         setBody(object : OutgoingContent.WriteChannelContent() {
             override val contentType: ContentType = ContentType.Application.OctetStream

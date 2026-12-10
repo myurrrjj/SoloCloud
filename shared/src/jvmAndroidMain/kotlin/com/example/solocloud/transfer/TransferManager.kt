@@ -108,22 +108,25 @@ class TransferManager(
         val job = scope.launch {
             var transferId: String? = null
             try {
+                val remote = peerClient.fetchIdentity(host, port)
+                val activePeerId = remote.id
+                val activePeerName = remote.name
                 val created = peerClient.createTransferOffer(
                     host = host,
                     port = port,
-                    peerId = peerId,
+                    peerId = activePeerId,
                     offer = TransferOfferRequest(senderName = localDeviceName, files = offered)
                 )
                 val id = created.transferId
                 transferId = id
                 outgoingJobs[id] = coroutineContext[Job]!!
-                outgoingTargets[id] = Triple(host, port, peerId)
+                outgoingTargets[id] = Triple(host, port, activePeerId)
 
                 upsert(
                     TransferSnapshot(
                         transferId = id,
                         direction = TransferDirection.OUTGOING,
-                        peerName = peerName,
+                        peerName = activePeerName,
                         fileNames = sources.map { it.name },
                         totalBytes = totalBytes,
                         phase = TransferPhase.PENDING_ACCEPTANCE
@@ -134,7 +137,7 @@ class TransferManager(
                 var status = created.status
                 while (status == TransferDecision.PENDING) {
                     delay(500L)
-                    status = peerClient.getTransferStatus(host, port, peerId, id).status
+                    status = peerClient.getTransferStatus(host, port, activePeerId, id).status
                 }
                 if (status != TransferDecision.ACCEPTED) {
                     val terminal = when (status) {
@@ -166,7 +169,7 @@ class TransferManager(
                     val result = peerClient.uploadFile(
                         host = host,
                         port = port,
-                        peerId = peerId,
+                        peerId = activePeerId,
                         transferId = id,
                         fileId = fileId,
                         source = source
@@ -199,7 +202,7 @@ class TransferManager(
                         etaSeconds = null
                     )
                 }
-                peerClient.completeTransfer(host, port, peerId, id, checksums)
+                peerClient.completeTransfer(host, port, activePeerId, id, checksums)
 
                 updateById(id) {
                     it.copy(phase = TransferPhase.COMPLETED, currentFileName = null)
@@ -216,6 +219,8 @@ class TransferManager(
                 }
                 throw e
             } catch (e: Exception) {
+                System.err.println("SoloCloud transfer error: ${e.message}")
+                e.printStackTrace()
                 val id = transferId
                 if (id != null) {
                     updateById(id) {
@@ -226,6 +231,18 @@ class TransferManager(
                             errorMessage = e.message ?: "Transfer failed"
                         )
                     }
+                } else {
+                    upsert(
+                        TransferSnapshot(
+                            transferId = "err-${System.currentTimeMillis()}",
+                            direction = TransferDirection.OUTGOING,
+                            peerName = peerName,
+                            fileNames = sources.map { it.name },
+                            totalBytes = totalBytes,
+                            phase = TransferPhase.FAILED,
+                            errorMessage = e.message ?: "Transfer failed"
+                        )
+                    )
                 }
             } finally {
                 transferId?.let {

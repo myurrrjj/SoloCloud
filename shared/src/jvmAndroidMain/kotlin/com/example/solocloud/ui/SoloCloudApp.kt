@@ -6,28 +6,29 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,7 +37,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.solocloud.dto.DeviceIdentity
@@ -73,6 +77,11 @@ fun SoloCloudApp(
         mutableStateOf(state.pairedPeerIds.firstOrNull().orEmpty())
     }
 
+    val navLabels = listOf(
+        "Devices",
+        if (state.transfers.isEmpty()) "Transfers" else "Transfers (${state.transfers.size})"
+    )
+
     SoloCloudTheme {
         BoxWithConstraints(
             modifier = Modifier
@@ -84,18 +93,19 @@ fun SoloCloudApp(
             val isMedium = maxWidth in 600.dp..839.dp
 
             if (isExpanded) {
+                // Desktop / Wide Split-View
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp)
+                        .padding(24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
                     Column(
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(0.46f)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
                         AppHeader(state)
                         LocalDeviceHeroCard(state, onEnablePairing, onDisablePairing)
@@ -107,8 +117,6 @@ fun SoloCloudApp(
                             pairingToken = pairingTokenInput,
                             onTokenChange = { pairingTokenInput = it },
                             pairedPeerIds = state.pairedPeerIds,
-                            selectedPeerId = selectedPeerId,
-                            onSelectPeer = { selectedPeerId = it },
                             statusBanner = state.statusBanner,
                             onPair = {
                                 onPairPeer(
@@ -129,16 +137,11 @@ fun SoloCloudApp(
 
                     Column(
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(0.54f)
                             .fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Text(
-                            text = "Live Transfers (${state.transfers.size})",
-                            color = SoloColors.TextPrimary,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        TransfersHeader(count = state.transfers.size)
                         TransfersListPane(
                             transfers = state.transfers,
                             onAccept = onAcceptTransfer,
@@ -149,101 +152,57 @@ fun SoloCloudApp(
                     }
                 }
             } else if (isMedium) {
-                // Foldable / Medium Tablet: Side rail + active tab
-                Row(modifier = Modifier.fillMaxSize()) {
+                // Foldable / Tablet Side Rail
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
                     Column(
                         modifier = Modifier
-                            .width(120.dp)
+                            .width(156.dp)
                             .fillMaxHeight()
-                            .background(SoloColors.Surface)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .clip(RoundedCornerShape(30.dp))
+                            .background(SoloColors.SurfaceLow)
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            "SoloCloud",
-                            color = SoloColors.Cyan,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
+                            text = "SoloCloud",
+                            color = SoloColors.TextPrimary,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
                         )
-                        Spacer(Modifier.height(8.dp))
                         BouncyPillButton(
                             text = "Devices",
-                            color = if (selectedTab == NavTab.DEVICES) SoloColors.Cyan else SoloColors.SurfaceElevated,
-                            textColor = if (selectedTab == NavTab.DEVICES) SoloColors.Background else SoloColors.TextPrimary,
+                            color = if (selectedTab == NavTab.DEVICES) SoloColors.PrimaryContainer else Color.Transparent,
+                            textColor = if (selectedTab == NavTab.DEVICES) SoloColors.OnPrimaryContainer else SoloColors.TextSecondary,
+                            glyph = SoloGlyph.WAVE,
+                            height = 48.dp,
                             modifier = Modifier.fillMaxWidth(),
                             onClick = { selectedTab = NavTab.DEVICES }
                         )
                         BouncyPillButton(
-                            text = "Transfers (${state.transfers.size})",
-                            color = if (selectedTab == NavTab.TRANSFERS) SoloColors.Violet else SoloColors.SurfaceElevated,
-                            textColor = if (selectedTab == NavTab.TRANSFERS) SoloColors.Background else SoloColors.TextPrimary,
+                            text = navLabels[1],
+                            color = if (selectedTab == NavTab.TRANSFERS) SoloColors.PrimaryContainer else Color.Transparent,
+                            textColor = if (selectedTab == NavTab.TRANSFERS) SoloColors.OnPrimaryContainer else SoloColors.TextSecondary,
+                            glyph = SoloGlyph.SEND,
+                            height = 48.dp,
                             modifier = Modifier.fillMaxWidth(),
                             onClick = { selectedTab = NavTab.TRANSFERS }
                         )
                     }
+
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .padding(16.dp)
                     ) {
                         if (selectedTab == NavTab.DEVICES) {
                             Column(
                                 modifier = Modifier.verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                LocalDeviceHeroCard(state, onEnablePairing, onDisablePairing)
-                                ConnectAndSendCard(
-                                    peerHost = peerHost,
-                                    onHostChange = { peerHost = it },
-                                    peerPort = peerPort,
-                                    onPortChange = { peerPort = it },
-                                    pairingToken = pairingTokenInput,
-                                    onTokenChange = { pairingTokenInput = it },
-                                    pairedPeerIds = state.pairedPeerIds,
-                                    selectedPeerId = selectedPeerId,
-                                    onSelectPeer = { selectedPeerId = it },
-                                    statusBanner = state.statusBanner,
-                                    onPair = {
-                                        onPairPeer(
-                                            peerHost.trim(),
-                                            peerPort.toIntOrNull() ?: 8080,
-                                            pairingTokenInput.trim()
-                                        )
-                                    },
-                                    onSendFiles = {
-                                        onPickAndSendFiles(
-                                            peerHost.trim(),
-                                            peerPort.toIntOrNull() ?: 8080,
-                                            selectedPeerId
-                                        )
-                                    }
-                                )
-                            }
-                        } else {
-                            TransfersListPane(
-                                transfers = state.transfers,
-                                onAccept = onAcceptTransfer,
-                                onDecline = onDeclineTransfer,
-                                onCancel = onCancelTransfer,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
-                }
-            } else {
-                // Compact Phone: One-handed layout + floating bouncy bottom bar
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                    ) {
-                        if (selectedTab == NavTab.DEVICES) {
-                            Column(
-                                modifier = Modifier.verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 AppHeader(state)
                                 LocalDeviceHeroCard(state, onEnablePairing, onDisablePairing)
@@ -255,8 +214,6 @@ fun SoloCloudApp(
                                     pairingToken = pairingTokenInput,
                                     onTokenChange = { pairingTokenInput = it },
                                     pairedPeerIds = state.pairedPeerIds,
-                                    selectedPeerId = selectedPeerId,
-                                    onSelectPeer = { selectedPeerId = it },
                                     statusBanner = state.statusBanner,
                                     onPair = {
                                         onPairPeer(
@@ -275,13 +232,63 @@ fun SoloCloudApp(
                                 )
                             }
                         } else {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text(
-                                    text = "Transfers",
-                                    color = SoloColors.TextPrimary,
-                                    fontSize = 22.sp,
-                                    fontWeight = FontWeight.Bold
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                TransfersHeader(count = state.transfers.size)
+                                TransfersListPane(
+                                    transfers = state.transfers,
+                                    onAccept = onAcceptTransfer,
+                                    onDecline = onDeclineTransfer,
+                                    onCancel = onCancelTransfer,
+                                    modifier = Modifier.weight(1f)
                                 )
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Compact Phone: One-handed layout + spring-sliding pill dock
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 14.dp)
+                    ) {
+                        if (selectedTab == NavTab.DEVICES) {
+                            Column(
+                                modifier = Modifier.verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                AppHeader(state)
+                                LocalDeviceHeroCard(state, onEnablePairing, onDisablePairing)
+                                ConnectAndSendCard(
+                                    peerHost = peerHost,
+                                    onHostChange = { peerHost = it },
+                                    peerPort = peerPort,
+                                    onPortChange = { peerPort = it },
+                                    pairingToken = pairingTokenInput,
+                                    onTokenChange = { pairingTokenInput = it },
+                                    pairedPeerIds = state.pairedPeerIds,
+                                    statusBanner = state.statusBanner,
+                                    onPair = {
+                                        onPairPeer(
+                                            peerHost.trim(),
+                                            peerPort.toIntOrNull() ?: 8080,
+                                            pairingTokenInput.trim()
+                                        )
+                                    },
+                                    onSendFiles = {
+                                        onPickAndSendFiles(
+                                            peerHost.trim(),
+                                            peerPort.toIntOrNull() ?: 8080,
+                                            selectedPeerId
+                                        )
+                                    }
+                                )
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                TransfersHeader(count = state.transfers.size)
                                 TransfersListPane(
                                     transfers = state.transfers,
                                     onAccept = onAcceptTransfer,
@@ -293,32 +300,14 @@ fun SoloCloudApp(
                         }
                     }
 
-                    // Floating bouncy bottom pill nav
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 12.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(SoloColors.Surface)
-                            .border(1.dp, SoloColors.Border, RoundedCornerShape(24.dp))
-                            .padding(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        BouncyPillButton(
-                            text = "Devices",
-                            color = if (selectedTab == NavTab.DEVICES) SoloColors.Cyan else SoloColors.SurfaceElevated,
-                            textColor = if (selectedTab == NavTab.DEVICES) SoloColors.Background else SoloColors.TextPrimary,
-                            modifier = Modifier.weight(1f),
-                            onClick = { selectedTab = NavTab.DEVICES }
-                        )
-                        BouncyPillButton(
-                            text = "Transfers (${state.transfers.size})",
-                            color = if (selectedTab == NavTab.TRANSFERS) SoloColors.Violet else SoloColors.SurfaceElevated,
-                            textColor = if (selectedTab == NavTab.TRANSFERS) SoloColors.Background else SoloColors.TextPrimary,
-                            modifier = Modifier.weight(1f),
-                            onClick = { selectedTab = NavTab.TRANSFERS }
-                        )
-                    }
+                    ExpressiveSegmentedPillNav(
+                        selectedIndex = if (selectedTab == NavTab.DEVICES) 0 else 1,
+                        labels = navLabels,
+                        onSelect = { idx ->
+                            selectedTab = if (idx == 0) NavTab.DEVICES else NavTab.TRANSFERS
+                        },
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                    )
                 }
             }
         }
@@ -328,24 +317,69 @@ fun SoloCloudApp(
 @Composable
 private fun AppHeader(state: SoloCloudUiState) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = "SoloCloud",
                 color = SoloColors.TextPrimary,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.ExtraBold
+                style = MaterialTheme.typography.displaySmall
             )
-            Text(
-                text = state.localIdentity?.name ?: "Initializing...",
-                color = SoloColors.TextSecondary,
-                fontSize = 13.sp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(SoloColors.Surface)
+                    .padding(horizontal = 12.dp, vertical = 5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(if (state.receiverRunning) SoloColors.Secondary else SoloColors.Tertiary)
+                )
+                Text(
+                    text = state.localIdentity?.name ?: "Initializing...",
+                    color = SoloColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
         RadarPulseBadge(active = state.receiverRunning)
+    }
+}
+
+@Composable
+private fun TransfersHeader(count: Int) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "Transfers",
+            color = SoloColors.TextPrimary,
+            style = MaterialTheme.typography.headlineSmall
+        )
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(if (count > 0) SoloColors.PrimaryContainer else SoloColors.Surface)
+                .padding(horizontal = 12.dp, vertical = 5.dp)
+        ) {
+            Text(
+                text = if (count == 1) "1 item" else "$count items",
+                color = if (count > 0) SoloColors.OnPrimaryContainer else SoloColors.TextSecondary,
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
     }
 }
 
@@ -358,59 +392,102 @@ private fun LocalDeviceHeroCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(30.dp))
             .background(SoloColors.Surface)
-            .border(1.dp, SoloColors.Border, RoundedCornerShape(22.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = "This Device (Receiver)",
-            color = SoloColors.Cyan,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = state.receiverAddress,
-            color = SoloColors.TextPrimary,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "THIS DEVICE",
+                color = SoloColors.Primary,
+                style = MaterialTheme.typography.labelSmall
+            )
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        if (state.receiverRunning) SoloColors.SecondaryContainer
+                        else SoloColors.TertiaryContainer
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = if (state.receiverRunning) "READY" else "STARTING",
+                    color = if (state.receiverRunning) SoloColors.OnSecondaryContainer else SoloColors.OnTertiaryContainer,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(SoloColors.SurfaceHigh)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            SelectionContainer {
+                Text(
+                    text = state.receiverAddress,
+                    color = SoloColors.TextPrimary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             BouncyPillButton(
-                text = if (state.activePairingToken == null) "Enable Pairing" else "New Token",
-                color = SoloColors.Cyan,
+                text = if (state.activePairingToken == null) "Enable Pairing" else "Rotate Token",
+                color = SoloColors.Primary,
+                textColor = SoloColors.OnPrimary,
+                glyph = SoloGlyph.KEY,
                 onClick = onEnablePairing,
                 modifier = Modifier.weight(1f)
             )
             if (state.activePairingToken != null) {
                 BouncyPillButton(
                     text = "Close",
-                    color = SoloColors.SurfaceElevated,
-                    textColor = SoloColors.Coral,
+                    color = SoloColors.ErrorContainer,
+                    textColor = SoloColors.OnErrorContainer,
+                    glyph = SoloGlyph.CLOSE,
                     onClick = onDisablePairing
                 )
             }
         }
+
         AnimatedVisibility(
             visible = state.activePairingToken != null,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically()
+            enter = fadeIn() + expandVertically(animationSpec = ExpressiveMotion.weightySpring()),
+            exit = fadeOut() + shrinkVertically(animationSpec = ExpressiveMotion.snappySpring())
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(SoloColors.Background)
-                    .padding(12.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(SoloColors.SurfaceLowest)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("Pairing Token:", color = SoloColors.TextSecondary, fontSize = 11.sp)
                 Text(
-                    text = state.activePairingToken.orEmpty(),
-                    color = SoloColors.Emerald,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
+                    text = "ONE-TIME PAIRING TOKEN",
+                    color = SoloColors.TextMuted,
+                    style = MaterialTheme.typography.labelSmall
                 )
+                SelectionContainer {
+                    Text(
+                        text = state.activePairingToken.orEmpty(),
+                        color = SoloColors.Secondary,
+                        fontSize = 14.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }
@@ -425,61 +502,92 @@ private fun ConnectAndSendCard(
     pairingToken: String,
     onTokenChange: (String) -> Unit,
     pairedPeerIds: Set<String>,
-    selectedPeerId: String,
-    onSelectPeer: (String) -> Unit,
     statusBanner: String?,
     onPair: () -> Unit,
     onSendFiles: () -> Unit
 ) {
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = SoloColors.Cyan,
-        unfocusedBorderColor = SoloColors.Border,
+    val fieldColors = TextFieldDefaults.colors(
+        focusedContainerColor = SoloColors.SurfaceHigh,
+        unfocusedContainerColor = SoloColors.SurfaceHigh,
+        focusedIndicatorColor = Color.Transparent,
+        unfocusedIndicatorColor = Color.Transparent,
+        disabledIndicatorColor = Color.Transparent,
         focusedTextColor = SoloColors.TextPrimary,
         unfocusedTextColor = SoloColors.TextPrimary,
-        focusedLabelColor = SoloColors.Cyan,
-        unfocusedLabelColor = SoloColors.TextSecondary
+        focusedLabelColor = SoloColors.Primary,
+        unfocusedLabelColor = SoloColors.TextSecondary,
+        cursorColor = SoloColors.Primary
     )
+    val fieldShape = RoundedCornerShape(20.dp)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(30.dp))
             .background(SoloColors.Surface)
-            .border(1.dp, SoloColors.Border, RoundedCornerShape(22.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = "Connect & Send Files",
-            color = SoloColors.Violet,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "SEND TO PEER",
+                color = SoloColors.Tertiary,
+                style = MaterialTheme.typography.labelSmall
+            )
+            if (pairedPeerIds.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(SoloColors.SecondaryContainer.copy(alpha = 0.65f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    SoloGlyphIcon(
+                        glyph = SoloGlyph.CHECK,
+                        tint = SoloColors.OnSecondaryContainer,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = "${pairedPeerIds.size} trusted",
+                        color = SoloColors.OnSecondaryContainer,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
+            TextField(
                 value = peerHost,
                 onValueChange = onHostChange,
                 label = { Text("Peer IP") },
                 singleLine = true,
+                shape = fieldShape,
                 colors = fieldColors,
-                modifier = Modifier.weight(2f)
+                modifier = Modifier.weight(2.1f)
             )
-            OutlinedTextField(
+            TextField(
                 value = peerPort,
                 onValueChange = onPortChange,
                 label = { Text("Port") },
                 singleLine = true,
+                shape = fieldShape,
                 colors = fieldColors,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(0.9f)
             )
         }
 
-        OutlinedTextField(
+        TextField(
             value = pairingToken,
             onValueChange = onTokenChange,
-            label = { Text("Pairing Token (first time only)") },
+            label = { Text("Pairing token (first time only)") },
             singleLine = true,
+            shape = fieldShape,
             colors = fieldColors,
             modifier = Modifier.fillMaxWidth()
         )
@@ -487,30 +595,42 @@ private fun ConnectAndSendCard(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             BouncyPillButton(
                 text = "Pair",
-                color = SoloColors.Violet,
+                color = SoloColors.PrimaryContainer,
+                textColor = SoloColors.OnPrimaryContainer,
+                glyph = SoloGlyph.LINK,
                 enabled = peerHost.isNotBlank() && pairingToken.isNotBlank(),
                 onClick = onPair,
                 modifier = Modifier.weight(1f)
             )
             BouncyPillButton(
                 text = "Send Files",
-                color = SoloColors.Emerald,
-                enabled = peerHost.isNotBlank() && selectedPeerId.isNotBlank(),
+                color = SoloColors.Secondary,
+                textColor = SoloColors.OnSecondary,
+                glyph = SoloGlyph.SEND,
+                enabled = peerHost.isNotBlank(),
                 onClick = onSendFiles,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1.15f)
             )
         }
 
-        if (pairedPeerIds.isNotEmpty()) {
-            Text(
-                text = "Paired Peer: ${selectedPeerId.take(18)}...",
-                color = SoloColors.TextSecondary,
-                fontSize = 12.sp
-            )
-        }
-
-        statusBanner?.let { msg ->
-            Text(msg, color = SoloColors.Cyan, fontSize = 12.sp)
+        AnimatedVisibility(
+            visible = !statusBanner.isNullOrBlank(),
+            enter = fadeIn() + expandVertically(animationSpec = ExpressiveMotion.snappySpring()),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SoloColors.PrimaryContainer.copy(alpha = 0.55f))
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = statusBanner.orEmpty(),
+                    color = SoloColors.OnPrimaryContainer,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
     }
 }
@@ -528,28 +648,52 @@ private fun TransfersListPane(
             contentAlignment = Alignment.Center,
             modifier = modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(SoloColors.Surface.copy(alpha = 0.6f))
-                .border(1.dp, SoloColors.Border, RoundedCornerShape(22.dp))
-                .padding(24.dp)
+                .clip(RoundedCornerShape(30.dp))
+                .background(SoloColors.SurfaceLow)
+                .padding(32.dp)
         ) {
-            Text(
-                text = "No active transfers yet.\nPick a file to stream at full Wi-Fi speed.",
-                color = SoloColors.TextSecondary,
-                fontSize = 14.sp
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(SoloColors.Surface)
+                ) {
+                    SoloGlyphIcon(
+                        glyph = SoloGlyph.SEND,
+                        tint = SoloColors.Primary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+                Text(
+                    text = "Ready to beam",
+                    color = SoloColors.TextPrimary,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = "Pick files on either device to stream directly over local Wi-Fi.",
+                    color = SoloColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     } else {
         LazyColumn(
             modifier = modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             items(transfers, key = { it.transferId }) { item ->
                 TransferCard(
                     item = item,
                     onAccept = { onAccept(item.transferId) },
                     onDecline = { onDecline(item.transferId) },
-                    onCancel = { onCancel(item.transferId) }
+                    onCancel = { onCancel(item.transferId) },
+                    modifier = Modifier.animateItem()
                 )
             }
         }

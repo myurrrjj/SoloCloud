@@ -1,5 +1,6 @@
 package com.example.solocloud
 
+import android.net.ConnectivityManager
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -83,16 +84,24 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 try {
+                    Log.i("SoloCloud", "1. Loading identity")
                     val identity = AndroidDeviceIdentity(this@MainActivity).getIdentity()
                     localIdentity = identity
-                    receiver.start(identity = identity, host = "0.0.0.0", port = 8080)
+
                     val ip = withContext(Dispatchers.IO) { detectLocalIpv4() } ?: "0.0.0.0"
-                    receiverAddress = "http://$ip:8080  ·  Saves to Downloads/SoloCloud"
+                    Log.i("SoloCloud", "2. Detected IP: $ip, starting receiver")
+                    receiverAddress = "Starting on http://$ip:8080..."
+
+                    receiver.start(identity = identity, host = "0.0.0.0", port = 8080)
+                    Log.i("SoloCloud", "3. Receiver started on $ip:8080")
+
+                    receiverAddress = "http://$ip:8080  ·  Downloads/SoloCloud"
                     receiverRunning = true
                     awaitCancellation()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    Log.e("SoloCloud", "Receiver failed", e)
                     receiverAddress = "Receiver error: ${e.message}"
                     receiverRunning = false
                 } finally {
@@ -154,6 +163,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun detectLocalIpv4(): String? {
+        // Prefer Android's ConnectivityManager (reliable on Android 11+)
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val linkProps = cm?.getLinkProperties(cm.activeNetwork)
+        val cmIp = linkProps?.linkAddresses
+            ?.map { it.address }
+            ?.filterIsInstance<Inet4Address>()
+            ?.firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }
+            ?.hostAddress
+        if (cmIp != null) return cmIp
+
+        // Fallback to NetworkInterface
         val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
         return interfaces
             .filter { it.isUp && !it.isLoopback }
