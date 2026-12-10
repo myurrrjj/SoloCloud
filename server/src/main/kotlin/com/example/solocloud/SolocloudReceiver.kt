@@ -1,5 +1,6 @@
 package com.example.solocloud
 
+import com.example.solocloud.auth.ActivePairing
 import com.example.solocloud.auth.JwtManager
 import com.example.solocloud.auth.PairingManager
 import com.example.solocloud.identity.DesktopDeviceIdentity
@@ -18,6 +19,7 @@ class SoloCloudReceiver(
     private val secureStorage: SecureStorage
 ) {
     private val bootstrapper = ServerBootstrapper(secureStorage)
+    private val pairingManager = PairingManager()
     private val mutex = Mutex()
     private var server: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? =
         null
@@ -25,6 +27,12 @@ class SoloCloudReceiver(
         ReceiverState.Stopped
     )
     val state = _state.asStateFlow()
+
+    fun enablePairing(): ActivePairing = pairingManager.enablePairing()
+
+    fun disablePairing() = pairingManager.disablePairing()
+
+    fun activePairing(): ActivePairing? = pairingManager.activePairing()
 
     suspend fun start(
         options: ReceiverOptions = ReceiverOptions()
@@ -37,10 +45,10 @@ class SoloCloudReceiver(
                 val identity = DesktopDeviceIdentity().getIdentity()
 
                 val jwtManager = JwtManager(
-                    secureStorage.getOrCreateJwtSecret {
+                    secret = secureStorage.getOrCreateJwtSecret {
                         JwtManager.generateSecret()
-                    })
-                val pairingManager = PairingManager()
+                    }, receiverId = identity.id
+                )
                 val newServer = io.ktor.server.engine.embeddedServer(
                     Netty, host = runtime.address, port = runtime.port
                 ) {
@@ -71,6 +79,7 @@ class SoloCloudReceiver(
 
     suspend fun stop() = withContext(Dispatchers.IO) {
         mutex.withLock {
+            pairingManager.disablePairing()
             val current = server ?: return@withLock
             _state.value = ReceiverState.Stopping
             try {

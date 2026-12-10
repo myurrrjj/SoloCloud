@@ -1,20 +1,21 @@
 package com.example.solocloud.storage
 
+import com.example.solocloud.dto.AuthToken
 import com.example.solocloud.dto.ServerConfig
 
-
-
 class SecureStorageException(
-    message: String,
-    cause: Throwable? = null
+    message: String, cause: Throwable? = null
 ) : Exception(message, cause)
-
 
 expect class SecureStorage {
 
     suspend fun saveToken(token: String)
     suspend fun getToken(): String?
     suspend fun clearToken()
+    suspend fun savePeerToken(peerId: String, token: AuthToken)
+    suspend fun getPeerToken(peerId: String): AuthToken?
+    suspend fun clearPeerToken(peerId: String)
+    suspend fun listPairedPeerIds(): Set<String>
     suspend fun saveServerConfig(config: ServerConfig)
     suspend fun getServerConfig(): ServerConfig?
     suspend fun saveJwtSecret(secret: String)

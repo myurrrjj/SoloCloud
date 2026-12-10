@@ -1,0 +1,94 @@
+package com.example.solocloud.network
+
+import com.example.solocloud.dto.AuthToken
+import com.example.solocloud.dto.DeviceIdentity
+import com.example.solocloud.dto.PairingRequest
+import com.example.solocloud.dto.PairingResponse
+import com.example.solocloud.dto.WhoAmIResponse
+import com.example.solocloud.storage.SecureStorage
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.json.Json
+
+data class PairedPeer(
+    val identity: DeviceIdentity, val response: PairingResponse
+)
+
+class PeerClient(
+    private val secureStorage: SecureStorage, private val client: HttpClient = defaultHttpClient()
+) {
+    suspend fun fetchIdentity(host: String, port: Int = 8080): DeviceIdentity {
+        val response = client.get("http://$host:$port/api/v1/identity")
+        if (!response.status.isSuccess()) {
+            error("Identity request failed (${response.status}): ${response.bodyAsText()}")
+        }
+        return response.body()
+    }
+
+    suspend fun pair(
+        host: String, port: Int = 8080, pairingToken: String, localDeviceId: String
+    ): PairedPeer {
+        val remoteIdentity = fetchIdentity(host, port)
+        val response = client.post("http://$host:$port/api/v1/pair") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                PairingRequest(
+                    pairingToken = pairingToken, deviceId = localDeviceId
+                )
+            )
+        }
+        if (!response.status.isSuccess()) {
+            error("Pairing failed (${response.status}): ${response.bodyAsText()}")
+        }
+
+        val pairingResponse: PairingResponse = response.body()
+        secureStorage.savePeerToken(
+            peerId = remoteIdentity.id, token = AuthToken(
+                jwt = pairingResponse.jwt, expiresAt = pairingResponse.expiresAt
+            )
+        )
+        return PairedPeer(identity = remoteIdentity, response = pairingResponse)
+    }
+
+    suspend fun whoAmI(
+        host: String, port: Int = 8080, peerId: String
+    ): WhoAmIResponse {
+        val stored = secureStorage.getPeerToken(peerId) ?: error("No stored token for peer $peerId")
+
+        val response = client.get("http://$host:$port/api/v1/whoami") {
+            header(HttpHeaders.Authorization, "Bearer ${stored.jwt}")
+        }
+        if (!response.status.isSuccess()) {
+            error("WhoAmI failed (${response.status}): ${response.bodyAsText()}")
+        }
+        return response.body()
+    }
+
+    fun close() {
+        client.close()
+    }
+
+    companion object {
+        fun defaultHttpClient(): HttpClient = HttpClient {
+            install(ContentNegotiation) {
+                json(Json { ignoreUnknownKeys = true })
+            }
+            install(HttpTimeout) {
+                connectTimeoutMillis = 5_000
+                requestTimeoutMillis = 15_000
+            }
+        }
+    }
+}

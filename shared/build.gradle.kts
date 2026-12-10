@@ -40,20 +40,24 @@ kotlin {
             implementation(libs.ktor.clientOkhttp)
             implementation(libs.kotlinx.coroutines.android)
             implementation(libs.androidx.security.crypto)
+            implementation(libs.ktor.serverCore)
+            implementation(libs.ktor.serverAuth)
+            implementation(libs.jjwt.api)
+            runtimeOnly(libs.jjwt.impl)
+            runtimeOnly(libs.jjwt.gson)
         }
 
         jvmMain.dependencies {
             implementation(libs.ktor.clientCio)
+            implementation(libs.ktor.serverCore)
+            implementation(libs.ktor.serverAuth)
+            implementation(libs.jjwt.api)
+            runtimeOnly(libs.jjwt.impl)
+            runtimeOnly(libs.jjwt.gson)
         }
 
         jvmTest.dependencies {
             implementation(libs.kotlin.testJunit)
-            implementation(libs.ktor.serverCore)
-            implementation(libs.ktor.serverAuth)
-
-            implementation(libs.jjwt.api)
-            runtimeOnly(libs.jjwt.impl)
-            runtimeOnly(libs.jjwt.gson)
         }
     }
 }

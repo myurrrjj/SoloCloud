@@ -2,6 +2,7 @@ package com.example.solocloud.storage
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.solocloud.dto.AuthToken
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.example.solocloud.dto.ServerConfig
@@ -59,6 +60,10 @@ actual class SecureStorage(context: Context) {
             )
         }
     }
+    private fun readPeerTokens(): Map<String, AuthToken> {
+        val raw = preferences.getString(KEY_PEER_TOKENS, null) ?: return emptyMap()
+        return json.decodeFromString(raw)
+    }
 
     actual suspend fun saveToken(token: String) {
         withStorageLock {
@@ -74,6 +79,31 @@ actual class SecureStorage(context: Context) {
         withStorageLock {
             preferences.edit().remove(KEY_TOKEN).commitOrThrow()
         }
+    }
+    actual suspend fun savePeerToken(peerId: String, token: AuthToken) {
+        withStorageLock {
+            val updated = readPeerTokens() + (peerId to token)
+            preferences.edit()
+                .putString(KEY_PEER_TOKENS, json.encodeToString(updated))
+                .commitOrThrow()
+        }
+    }
+
+    actual suspend fun getPeerToken(peerId: String): AuthToken? = withStorageLock {
+        readPeerTokens()[peerId]
+    }
+
+    actual suspend fun clearPeerToken(peerId: String) {
+        withStorageLock {
+            val updated = readPeerTokens() - peerId
+            preferences.edit()
+                .putString(KEY_PEER_TOKENS, json.encodeToString(updated))
+                .commitOrThrow()
+        }
+    }
+
+    actual suspend fun listPairedPeerIds(): Set<String> = withStorageLock {
+        readPeerTokens().keys
     }
 
     actual suspend fun saveServerConfig(
@@ -112,7 +142,7 @@ actual class SecureStorage(context: Context) {
 
     private companion object {
         val processMutex = Mutex()
-
+        const val KEY_PEER_TOKENS = "peer_tokens"
         const val PREFERENCES_NAME = "solocloud_secure_storage"
         const val KEY_TOKEN = "jwt_token"
         const val KEY_SERVER_CONFIG = "server_config"

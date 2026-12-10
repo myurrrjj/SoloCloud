@@ -4,6 +4,7 @@ import com.example.solocloud.dto.ServerConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
+import com.example.solocloud.dto.AuthToken
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -25,7 +26,10 @@ import javax.crypto.spec.SecretKeySpec
 
 @Serializable
 private data class SecurePayload(
-    val token: String? = null, val serverConfig: ServerConfig? = null, val jwtSecret: String? = null
+    val token: String? = null,
+    val serverConfig: ServerConfig? = null,
+    val jwtSecret: String? = null,
+    val peerTokens: Map<String, AuthToken> = emptyMap()
 )
 
 actual class SecureStorage internal constructor(
@@ -285,6 +289,25 @@ actual class SecureStorage internal constructor(
         updatePayload {
             it.copy(token = null)
         }
+    }
+    actual suspend fun savePeerToken(peerId: String, token: AuthToken) {
+        updatePayload {
+            it.copy(peerTokens = it.peerTokens + (peerId to token))
+        }
+    }
+
+    actual suspend fun getPeerToken(peerId: String): AuthToken? = withStorageLock {
+        readPayload().peerTokens[peerId]
+    }
+
+    actual suspend fun clearPeerToken(peerId: String) {
+        updatePayload {
+            it.copy(peerTokens = it.peerTokens - peerId)
+        }
+    }
+
+    actual suspend fun listPairedPeerIds(): Set<String> = withStorageLock {
+        readPayload().peerTokens.keys
     }
 
     actual suspend fun saveServerConfig(

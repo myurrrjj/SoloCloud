@@ -1,9 +1,11 @@
 package com.example.solocloud
 
-import com.example.solocloud.auth.AuthPlugin
 import com.example.solocloud.auth.JwtManager
 import com.example.solocloud.auth.PairingManager
+import com.example.solocloud.auth.installPeerAuth
 import com.example.solocloud.dto.DeviceIdentity
+import com.example.solocloud.identity.DesktopDeviceIdentity
+import com.example.solocloud.network.PeerClient
 import com.example.solocloud.routes.authRoutes
 import com.example.solocloud.storage.SecureStorage
 import io.ktor.serialization.kotlinx.json.json
@@ -14,8 +16,9 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -26,17 +29,65 @@ data class HealthResponse(
 
 fun main(args: Array<String>) {
     runBlocking {
-        val receiver = SoloCloudReceiver(SecureStorage())
+        val storage = SecureStorage()
+        val receiver = SoloCloudReceiver(storage)
+        val peerClient = PeerClient(storage)
+        val identity = DesktopDeviceIdentity().getIdentity()
+
         val runtime = receiver.start(
             ReceiverOptions(bindToLan = "--lan" in args)
         )
         println("SoloCloud running at http://${runtime.address}:${runtime.port}")
+        println("Device ID: ${identity.id}")
+        println("Commands: enable | disable | pair <host> <port> <token> | whoami <host> <port> <peerId> | peers | quit")
+
         Runtime.getRuntime().addShutdownHook(Thread {
             runBlocking {
                 receiver.stop()
+                peerClient.close()
             }
         })
-        awaitCancellation()
+
+        withContext(Dispatchers.IO) {
+            while (true) {
+                print("> ")
+                val line = readlnOrNull()?.trim() ?: break
+                if (line.isEmpty()) continue
+                val parts = line.split(Regex("\\s+"))
+                runCatching {
+                    when (parts[0]) {
+                        "enable" -> {
+                            val active = receiver.enablePairing()
+                            println("Pairing token: ${active.token}")
+                        }
+                        "disable" -> {
+                            receiver.disablePairing()
+                            println("Pairing disabled")
+                        }
+                        "pair" -> {
+                            require(parts.size == 4) { "Usage: pair <host> <port> <token>" }
+                            val paired = peerClient.pair(parts[1], parts[2].toInt(), parts[3], identity.id)
+                            println("Paired with ${paired.response.serverName} (peerId=${paired.identity.id})")
+                        }
+                        "whoami" -> {
+                            require(parts.size == 4) { "Usage: whoami <host> <port> <peerId>" }
+                            val who = peerClient.whoAmI(parts[1], parts[2].toInt(), parts[3])
+                            println("WhoAmI OK -> ${who.deviceId}")
+                        }
+                        "peers" -> {
+                            println("Stored peers: ${storage.listPairedPeerIds()}")
+                        }
+                        "quit" -> return@withContext
+                        else -> println("Unknown command: ${parts[0]}")
+                    }
+                }.onFailure { e ->
+                    println("Error: ${e.message}")
+                }
+            }
+        }
+
+        receiver.stop()
+        peerClient.close()
     }
 }
 
@@ -49,9 +100,7 @@ fun Application.module(
     install(ContentNegotiation) {
         json()
     }
-    install(AuthPlugin) {
-        manager = jwtManager
-    }
+    installPeerAuth(jwtManager)
     routing {
         get("/health") {
             call.respond(

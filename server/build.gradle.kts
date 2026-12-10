@@ -19,18 +19,18 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.java.jwt)
-    implementation(libs.ktor.serverAuthJwt)
     implementation(libs.ktor.serverCore)
     implementation(libs.ktor.serverNetty)
     implementation(libs.ktor.serverContentNegotiation)
     implementation(libs.ktor.serializationKotlinxJson)
     implementation(libs.ktor.serverAuth)
-    implementation(libs.ktor.serverAuthJwt)
 
     implementation(libs.logback)
-    implementation(libs.java.jwt)
 
     testImplementation(libs.ktor.serverTestHost)
     testImplementation(libs.kotlin.testJunit)
+}
+
+tasks.named<JavaExec>("run") {
+    standardInput = System.`in`
 }

@@ -1,6 +1,7 @@
 package com.example.solocloud.storage
 
 
+import com.example.solocloud.dto.AuthToken
 import com.example.solocloud.dto.ServerConfig
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -152,6 +153,27 @@ class SecureStorageTest {
             assertContentEquals(
                 corrupted, Files.readAllBytes(file)
             )
+        }
+    }
+    @Test
+    fun peerTokensAreIsolatedAndPersistAcrossInstances() = runBlocking {
+        withTemporaryStorage { directory ->
+            val first = SecureStorage(directory)
+            val tokenA = AuthToken(jwt = "jwt-a", expiresAt = 100_000L)
+            val tokenB = AuthToken(jwt = "jwt-b", expiresAt = 200_000L)
+
+            first.savePeerToken("peer-a", tokenA)
+            first.savePeerToken("peer-b", tokenB)
+
+            val second = SecureStorage(directory)
+            assertEquals(tokenA, second.getPeerToken("peer-a"))
+            assertEquals(tokenB, second.getPeerToken("peer-b"))
+            assertEquals(setOf("peer-a", "peer-b"), second.listPairedPeerIds())
+
+            second.clearPeerToken("peer-a")
+            assertNull(second.getPeerToken("peer-a"))
+            assertEquals(tokenB, second.getPeerToken("peer-b"))
+            assertEquals(setOf("peer-b"), second.listPairedPeerIds())
         }
     }
 

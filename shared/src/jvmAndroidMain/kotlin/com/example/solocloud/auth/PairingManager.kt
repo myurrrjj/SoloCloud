@@ -1,37 +1,57 @@
 package com.example.solocloud.auth
 
-
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.io.encoding.Base64
 
-class PairingManager {
-    private data class PairingToken(val value: String, val expiresAt: Long)
+data class ActivePairing(
+    val token: String, val expiresAt: Long
+)
 
-    private val current = AtomicReference(newToken())
+class PairingManager(
+    private val clock: () -> Long = System::currentTimeMillis
+) {
+    private val current = AtomicReference<ActivePairing?>(null)
+    fun enablePairing(): ActivePairing {
+        val pairing = newPairing()
+        current.set(pairing)
+        return pairing
+    }
 
-    fun currentToken(): String = current.get().value
+    fun disablePairing() {
+        current.set(null)
+    }
 
-    fun expiresAt(): Long = current.get().expiresAt
+    fun activePairing(): ActivePairing? {
+        val snapshot = current.get() ?: return null
+        if (clock() > snapshot.expiresAt) {
+            current.compareAndSet(snapshot, null)
+            return null
+        }
+        return snapshot
+    }
 
     fun consume(token: String): Boolean {
         while (true) {
-            val snapshot = current.get()
-            if (snapshot.value != token) return false
-            if (System.currentTimeMillis() > snapshot.expiresAt) return false
-            if (current.compareAndSet(snapshot, newToken())) return true
+            val snapshot = current.get() ?: return false
+            if (clock() > snapshot.expiresAt) {
+                current.compareAndSet(snapshot, null)
+                return false
+            }
+            val matches = MessageDigest.isEqual(
+                snapshot.token.toByteArray(Charsets.UTF_8), token.toByteArray(Charsets.UTF_8)
+            )
+            if (!matches) return false
+            if (current.compareAndSet(snapshot, null)) return true
         }
     }
 
-    fun rotate() {
-        current.set(newToken())
-    }
-
-    private fun newToken(): PairingToken {
+    private fun newPairing(): ActivePairing {
         val bytes = ByteArray(32)
         random.nextBytes(bytes)
         val value = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(bytes)
-        return PairingToken(value, System.currentTimeMillis() + TOKEN_LIFETIME_MILLIS)
+        return ActivePairing(value, clock() + TOKEN_LIFETIME_MILLIS)
     }
 
     companion object {
