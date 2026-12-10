@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class ServerConfig(
     @SerialName("rootFolder")
-    val rootFolder : String,
+    val rootFolder: String,
 
     @SerialName("port")
     val port: Int,

@@ -4,7 +4,9 @@ import com.example.solocloud.auth.ActivePairing
 import com.example.solocloud.auth.JwtManager
 import com.example.solocloud.auth.PairingManager
 import com.example.solocloud.identity.DesktopDeviceIdentity
+import com.example.solocloud.routes.TransferSessionStore
 import com.example.solocloud.storage.SecureStorage
+import com.example.solocloud.transfer.JvmIncomingFileSink
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.netty.NettyApplicationEngine
@@ -14,12 +16,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.nio.file.Path
 
 class SoloCloudReceiver(
     private val secureStorage: SecureStorage
 ) {
     private val bootstrapper = ServerBootstrapper(secureStorage)
     private val pairingManager = PairingManager()
+
+    @Volatile
+    var transferStore: TransferSessionStore? = null
+        private set
     private val mutex = Mutex()
     private var server: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? =
         null
@@ -49,10 +56,14 @@ class SoloCloudReceiver(
                         JwtManager.generateSecret()
                     }, receiverId = identity.id
                 )
+                val store = TransferSessionStore(
+                    sink = JvmIncomingFileSink(Path.of(runtime.rootFolder))
+                )
+                transferStore = store
                 val newServer = io.ktor.server.engine.embeddedServer(
                     Netty, host = runtime.address, port = runtime.port
                 ) {
-                    module(runtime, jwtManager, pairingManager, identity)
+                    module(runtime, jwtManager, pairingManager, identity, store)
                 }
                 server = newServer
                 newServer.start(wait = false)

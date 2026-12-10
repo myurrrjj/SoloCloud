@@ -27,7 +27,7 @@ data class PairedPeer(
 )
 
 class PeerClient(
-    private val secureStorage: SecureStorage, private val client: HttpClient = defaultHttpClient()
+    internal val secureStorage: SecureStorage, internal val client: HttpClient = defaultHttpClient()
 ) {
     suspend fun fetchIdentity(host: String, port: Int = 8080): DeviceIdentity {
         val response = client.get("http://$host:$port/api/v1/identity")

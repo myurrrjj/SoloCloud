@@ -155,6 +155,7 @@ class SecureStorageTest {
             )
         }
     }
+
     @Test
     fun peerTokensAreIsolatedAndPersistAcrossInstances() = runBlocking {
         withTemporaryStorage { directory ->

@@ -1,10 +1,10 @@
 package com.example.solocloud.storage
 
+import com.example.solocloud.dto.AuthToken
 import com.example.solocloud.dto.ServerConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
-import com.example.solocloud.dto.AuthToken
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -290,6 +290,7 @@ actual class SecureStorage internal constructor(
             it.copy(token = null)
         }
     }
+
     actual suspend fun savePeerToken(peerId: String, token: AuthToken) {
         updatePayload {
             it.copy(peerTokens = it.peerTokens + (peerId to token))

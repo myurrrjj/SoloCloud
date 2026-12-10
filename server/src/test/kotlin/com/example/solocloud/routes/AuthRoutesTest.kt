@@ -8,6 +8,7 @@ import com.example.solocloud.dto.DevicePlatform
 import com.example.solocloud.dto.DeviceType
 import com.example.solocloud.dto.PairingRequest
 import com.example.solocloud.dto.PairingResponse
+import com.example.solocloud.dto.WhoAmIResponse
 import com.example.solocloud.module
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -22,7 +23,6 @@ import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import java.util.UUID
 import kotlin.test.Test
-import com.example.solocloud.dto.WhoAmIResponse
 import kotlin.test.assertEquals
 
 class AuthRoutesTest {

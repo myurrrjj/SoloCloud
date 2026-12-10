@@ -2,9 +2,9 @@ package com.example.solocloud.storage
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.example.solocloud.dto.AuthToken
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.example.solocloud.dto.AuthToken
 import com.example.solocloud.dto.ServerConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +60,7 @@ actual class SecureStorage(context: Context) {
             )
         }
     }
+
     private fun readPeerTokens(): Map<String, AuthToken> {
         val raw = preferences.getString(KEY_PEER_TOKENS, null) ?: return emptyMap()
         return json.decodeFromString(raw)
@@ -80,6 +81,7 @@ actual class SecureStorage(context: Context) {
             preferences.edit().remove(KEY_TOKEN).commitOrThrow()
         }
     }
+
     actual suspend fun savePeerToken(peerId: String, token: AuthToken) {
         withStorageLock {
             val updated = readPeerTokens() + (peerId to token)

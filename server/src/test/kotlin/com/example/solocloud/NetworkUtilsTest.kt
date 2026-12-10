@@ -4,8 +4,8 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class NetworkUtilsTest {
     @Test
@@ -16,6 +16,7 @@ class NetworkUtilsTest {
             )
         )
     }
+
     @Test
     fun recognizesEthernetInterfaces() {
         assertEquals(
@@ -24,6 +25,7 @@ class NetworkUtilsTest {
             )
         )
     }
+
     @Test
     fun recognizesWifiDirectVirtualAdapter() {
         assertEquals(
@@ -32,6 +34,7 @@ class NetworkUtilsTest {
             )
         )
     }
+
     @Test
     fun recognizesVirtualAndVpnInterfaces() {
         val interfaces = listOf(
@@ -45,6 +48,7 @@ class NetworkUtilsTest {
             )
         }
     }
+
     @Test
     fun acceptsPrivateAndLinkLocalAddresses() {
         val addresses = listOf(

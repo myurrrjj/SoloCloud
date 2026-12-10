@@ -34,6 +34,7 @@ class ServerBootstrapper(
                 }
                 options.preferredAddress
             }
+
             else -> {
                 availableAddresses.firstOrNull() ?: throw IllegalStateException(
                     "No eligible local IPv4 address found"

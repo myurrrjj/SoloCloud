@@ -6,7 +6,9 @@ import com.example.solocloud.auth.installPeerAuth
 import com.example.solocloud.dto.DeviceIdentity
 import com.example.solocloud.identity.DesktopDeviceIdentity
 import com.example.solocloud.network.PeerClient
+import com.example.solocloud.routes.TransferSessionStore
 import com.example.solocloud.routes.authRoutes
+import com.example.solocloud.routes.transferRoutes
 import com.example.solocloud.storage.SecureStorage
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
@@ -60,23 +62,29 @@ fun main(args: Array<String>) {
                             val active = receiver.enablePairing()
                             println("Pairing token: ${active.token}")
                         }
+
                         "disable" -> {
                             receiver.disablePairing()
                             println("Pairing disabled")
                         }
+
                         "pair" -> {
                             require(parts.size == 4) { "Usage: pair <host> <port> <token>" }
-                            val paired = peerClient.pair(parts[1], parts[2].toInt(), parts[3], identity.id)
+                            val paired =
+                                peerClient.pair(parts[1], parts[2].toInt(), parts[3], identity.id)
                             println("Paired with ${paired.response.serverName} (peerId=${paired.identity.id})")
                         }
+
                         "whoami" -> {
                             require(parts.size == 4) { "Usage: whoami <host> <port> <peerId>" }
                             val who = peerClient.whoAmI(parts[1], parts[2].toInt(), parts[3])
                             println("WhoAmI OK -> ${who.deviceId}")
                         }
+
                         "peers" -> {
                             println("Stored peers: ${storage.listPairedPeerIds()}")
                         }
+
                         "quit" -> return@withContext
                         else -> println("Unknown command: ${parts[0]}")
                     }
@@ -95,7 +103,8 @@ fun Application.module(
     state: ServerRuntimeState,
     jwtManager: JwtManager,
     pairingManager: PairingManager,
-    identity: DeviceIdentity
+    identity: DeviceIdentity,
+    transferStore: TransferSessionStore? = null
 ) {
     install(ContentNegotiation) {
         json()
@@ -117,6 +126,8 @@ fun Application.module(
                 pairingManager,
                 identity.name
             )
+
+            transferStore?.let { transferRoutes(it) }
         }
     }
 }

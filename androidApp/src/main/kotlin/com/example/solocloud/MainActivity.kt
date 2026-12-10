@@ -4,25 +4,12 @@ import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -31,38 +18,66 @@ import com.example.solocloud.identity.AndroidDeviceIdentity
 import com.example.solocloud.network.AndroidReceiver
 import com.example.solocloud.network.PeerClient
 import com.example.solocloud.storage.SecureStorage
+import com.example.solocloud.transfer.AndroidIncomingFileSink
+import com.example.solocloud.transfer.AndroidUriFileSource
+import com.example.solocloud.transfer.TransferManager
+import com.example.solocloud.ui.SoloCloudApp
+import com.example.solocloud.ui.SoloCloudUiState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.Inet4Address
 import java.net.NetworkInterface
-import kotlin.coroutines.cancellation.CancellationException
 
 class MainActivity : ComponentActivity() {
 
     private val secureStorage by lazy { SecureStorage(applicationContext) }
-    private val receiver by lazy { AndroidReceiver(secureStorage) }
+    private val receiver by lazy {
+        AndroidReceiver(secureStorage, AndroidIncomingFileSink(applicationContext))
+    }
     private val peerClient by lazy { PeerClient(secureStorage) }
+    private val transferManager by lazy { TransferManager(peerClient) }
 
     private var localIdentity by mutableStateOf<DeviceIdentity?>(null)
-    private var receiverStatus by mutableStateOf("Starting receiver...")
+    private var receiverAddress by mutableStateOf("Starting receiver...")
+    private var receiverRunning by mutableStateOf(false)
     private var activeToken by mutableStateOf<String?>(null)
+    private var pairedPeerIds by mutableStateOf<Set<String>>(emptySet())
+    private var statusBanner by mutableStateOf<String?>(null)
 
-    private var peerHost by mutableStateOf("")
-    private var peerPort by mutableStateOf("8080")
-    private var peerToken by mutableStateOf("")
-    private var targetPeerId by mutableStateOf("")
-    private var clientOutput by mutableStateOf("")
+    private var pendingSendTarget: Triple<String, Int, String>? = null
+
+    private val pickFilesLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        val target = pendingSendTarget ?: return@registerForActivityResult
+        if (uris.isEmpty()) return@registerForActivityResult
+        val (host, port, peerId) = target
+        val myName = localIdentity?.name ?: "SoloCloud Android"
+        val sources = uris.map { AndroidUriFileSource(this, it) }
+        statusBanner = "Sending ${sources.size} file(s)..."
+        transferManager.sendFiles(
+            host = host,
+            port = port,
+            peerId = peerId,
+            peerName = host,
+            localDeviceName = myName,
+            sources = sources
+        )
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        transferManager.attachReceiverStore(receiver.transferStore)
 
         lifecycleScope.launch {
-            val savedPeers = runCatching { secureStorage.listPairedPeerIds() }.getOrDefault(emptySet())
-            if (savedPeers.isNotEmpty() && targetPeerId.isBlank()) {
-                targetPeerId = savedPeers.first()
-            }
+            pairedPeerIds =
+                runCatching { secureStorage.listPairedPeerIds() }.getOrDefault(emptySet())
         }
 
         lifecycleScope.launch {
@@ -71,15 +86,18 @@ class MainActivity : ComponentActivity() {
                     val identity = AndroidDeviceIdentity(this@MainActivity).getIdentity()
                     localIdentity = identity
                     receiver.start(identity = identity, host = "0.0.0.0", port = 8080)
-                    val ip = detectLocalIpv4() ?: "0.0.0.0"
-                    receiverStatus = "Receiver running at http://$ip:8080\nDevice ID: ${identity.id}"
+                    val ip = withContext(Dispatchers.IO) { detectLocalIpv4() } ?: "0.0.0.0"
+                    receiverAddress = "http://$ip:8080  ·  Saves to Downloads/SoloCloud"
+                    receiverRunning = true
                     awaitCancellation()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    receiverStatus = "Receiver error: ${e.message}"
+                    receiverAddress = "Receiver error: ${e.message}"
+                    receiverRunning = false
                 } finally {
                     activeToken = null
+                    receiverRunning = false
                     withContext(NonCancellable) {
                         receiver.stop()
                     }
@@ -88,98 +106,45 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            MaterialTheme {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text("SoloCloud Pairing (Temp UI)", style = MaterialTheme.typography.titleLarge)
-                    Text(receiverStatus)
+            val transfers by transferManager.transfers.collectAsState()
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            val token = receiver.enablePairing().token
-                            activeToken = token
-                            Log.i("SoloCloud", "Pairing token: $token")
-                        }) {
-                            Text("Enable Pairing")
-                        }
-                        Button(onClick = {
-                            receiver.disablePairing()
-                            activeToken = null
-                        }) {
-                            Text("Disable")
-                        }
+            SoloCloudApp(
+                state = SoloCloudUiState(
+                    localIdentity = localIdentity,
+                    receiverAddress = receiverAddress,
+                    receiverRunning = receiverRunning,
+                    activePairingToken = activeToken,
+                    pairedPeerIds = pairedPeerIds,
+                    statusBanner = statusBanner,
+                    transfers = transfers
+                ),
+                onEnablePairing = {
+                    val token = receiver.enablePairing().token
+                    activeToken = token
+                    Log.i("SoloCloud", "Pairing token: $token")
+                },
+                onDisablePairing = {
+                    receiver.disablePairing()
+                    activeToken = null
+                },
+                onPairPeer = { host, port, token ->
+                    val myId = localIdentity?.id ?: return@SoloCloudApp
+                    lifecycleScope.launch {
+                        statusBanner = runCatching {
+                            val paired = peerClient.pair(host, port, token, myId)
+                            pairedPeerIds = secureStorage.listPairedPeerIds()
+                            "Paired with ${paired.response.serverName}!"
+                        }.getOrElse { "Pair failed: ${it.message}" }
                     }
-
-                    activeToken?.let { token ->
-                        Text("Incoming pairing token:\n$token")
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-                    Text("Pair with Remote Peer", style = MaterialTheme.typography.titleMedium)
-
-                    OutlinedTextField(
-                        value = peerHost,
-                        onValueChange = { peerHost = it.trim() },
-                        label = { Text("Peer IP") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = peerPort,
-                        onValueChange = { peerPort = it.trim() },
-                        label = { Text("Port") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = peerToken,
-                        onValueChange = { peerToken = it.trim() },
-                        label = { Text("Pairing Token") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            val myId = localIdentity?.id ?: return@Button
-                            val port = peerPort.toIntOrNull() ?: 8080
-                            lifecycleScope.launch {
-                                clientOutput = runCatching {
-                                    val paired = peerClient.pair(peerHost, port, peerToken, myId)
-                                    targetPeerId = paired.identity.id
-                                    "Paired with ${paired.response.serverName}\nPeer ID: ${paired.identity.id}"
-                                }.getOrElse { "Error: ${it.message}" }
-                            }
-                        }) {
-                            Text("Pair")
-                        }
-
-                        Button(onClick = {
-                            val port = peerPort.toIntOrNull() ?: 8080
-                            lifecycleScope.launch {
-                                clientOutput = runCatching {
-                                    val who = peerClient.whoAmI(peerHost, port, targetPeerId)
-                                    "WhoAmI OK -> ${who.deviceId}"
-                                }.getOrElse { "Error: ${it.message}" }
-                            }
-                        }) {
-                            Text("Test /whoami")
-                        }
-                    }
-
-                    if (targetPeerId.isNotBlank()) {
-                        Text("Stored Peer ID: $targetPeerId")
-                    }
-                    if (clientOutput.isNotBlank()) {
-                        Text(clientOutput)
-                    }
-                }
-            }
+                },
+                onPickAndSendFiles = { host, port, peerId ->
+                    pendingSendTarget = Triple(host, port, peerId)
+                    pickFilesLauncher.launch(arrayOf("*/*"))
+                },
+                onAcceptTransfer = { transferManager.acceptIncoming(it) },
+                onDeclineTransfer = { transferManager.declineIncoming(it) },
+                onCancelTransfer = { transferManager.cancel(it) }
+            )
         }
     }
 

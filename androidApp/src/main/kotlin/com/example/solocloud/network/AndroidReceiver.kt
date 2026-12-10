@@ -5,8 +5,11 @@ import com.example.solocloud.auth.JwtManager
 import com.example.solocloud.auth.PairingManager
 import com.example.solocloud.auth.installPeerAuth
 import com.example.solocloud.dto.DeviceIdentity
+import com.example.solocloud.routes.TransferSessionStore
 import com.example.solocloud.routes.authRoutes
+import com.example.solocloud.routes.transferRoutes
 import com.example.solocloud.storage.SecureStorage
+import com.example.solocloud.transfer.IncomingFileSink
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
@@ -22,9 +25,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class AndroidReceiver(
-    private val secureStorage: SecureStorage
+    private val secureStorage: SecureStorage,
+    sink: IncomingFileSink
 ) {
     private val pairingManager = PairingManager()
+    val transferStore = TransferSessionStore(sink)
     private var server: EmbeddedServer<*, *>? = null
 
     fun enablePairing(): ActivePairing = pairingManager.enablePairing()
@@ -70,11 +75,12 @@ class AndroidReceiver(
                         pairingManager = pairingManager,
                         serverName = identity.name
                     )
+                    transferRoutes(transferStore)
                 }
             }
         }
         try {
-            newServer.start(wait = false)
+            newServer.startSuspend(wait = false)
             server = newServer
         } catch (e: Exception) {
             runCatching { newServer.stop(0, 1000) }

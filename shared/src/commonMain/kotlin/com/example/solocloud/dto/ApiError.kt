@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class ApiError(
     @SerialName("code")
-    val code:String,
+    val code: String,
     @SerialName("message")
     val message: String
 )

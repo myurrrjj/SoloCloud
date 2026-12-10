@@ -6,6 +6,7 @@ sealed interface ReceiverState {
     data class Running(
         val runtime: ServerRuntimeState
     ) : ReceiverState
+
     data object Stopping : ReceiverState
     data class Error(
         val message: String
