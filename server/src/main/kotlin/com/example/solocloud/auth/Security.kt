@@ -19,7 +19,7 @@ val AuthPlugin = createApplicationPlugin("AuthPlugin", ::AuthPluginConfig) {
         val path = call.request.path()
         if (!path.startsWith("/api/v1")) return@onCall
         if (path == "/api/v1/pair") return@onCall
-
+        if (path == "/api/v1/identity") return@onCall
         val header = call.request.headers[HttpHeaders.Authorization]
         val token = header
             ?.takeIf { it.startsWith("Bearer ") }

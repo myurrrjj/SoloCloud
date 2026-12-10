@@ -7,6 +7,6 @@ import kotlinx.serialization.Serializable
 data class PairingRequest(
     @SerialName("pairingToken")
     val pairingToken: String,
-    @SerialName("deviceName")
-    val deviceName: String
+    @SerialName("deviceId")
+    val deviceId: String
 )

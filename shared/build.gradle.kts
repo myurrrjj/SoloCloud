@@ -33,6 +33,8 @@ kotlin {
             implementation(libs.ktor.clientAuth)
             implementation(libs.ktor.serializationKotlinxJson)
         }
+        androidMain.get().kotlin.srcDir("src/jvmAndroidMain/kotlin")
+        jvmMain.get().kotlin.srcDir("src/jvmAndroidMain/kotlin")
 
         androidMain.dependencies {
             implementation(libs.ktor.clientOkhttp)
@@ -46,6 +48,12 @@ kotlin {
 
         jvmTest.dependencies {
             implementation(libs.kotlin.testJunit)
+            implementation(libs.ktor.serverCore)
+            implementation(libs.ktor.serverAuth)
+
+            implementation(libs.jjwt.api)
+            runtimeOnly(libs.jjwt.impl)
+            runtimeOnly(libs.jjwt.gson)
         }
     }
 }

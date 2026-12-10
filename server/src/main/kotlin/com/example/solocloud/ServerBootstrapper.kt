@@ -20,7 +20,6 @@ data class ServerRuntimeState(
 class ServerBootstrapper(
     private val secureStorage: SecureStorage
 ) {
-
     suspend fun bootstrap(
         options: ReceiverOptions = ReceiverOptions()
     ): ServerRuntimeState = withContext(Dispatchers.IO) {

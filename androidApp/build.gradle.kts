@@ -34,6 +34,10 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
-
+    implementation(libs.ktor.serverCore)
+    implementation(libs.ktor.serverCio)
+    implementation(libs.kotlinx.coroutines.android)
     debugImplementation(libs.compose.uiTooling)
+    implementation(libs.ktor.serverContentNegotiation)
+    implementation(libs.ktor.serializationKotlinxJson)
 }
