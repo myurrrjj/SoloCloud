@@ -20,6 +20,8 @@ expect class SecureStorage {
     suspend fun saveTrustedPeer(peer: TrustedPeer)
     suspend fun listTrustedPeers(): List<TrustedPeer>
     suspend fun removeTrustedPeer(peerId: String)
+    suspend fun isPeerRevoked(peerId: String): Boolean
+
     suspend fun saveServerConfig(config: ServerConfig)
     suspend fun getServerConfig(): ServerConfig?
     suspend fun saveJwtSecret(secret: String)

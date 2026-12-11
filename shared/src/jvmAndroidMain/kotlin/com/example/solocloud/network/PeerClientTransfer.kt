@@ -16,9 +16,11 @@ import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
@@ -35,6 +37,20 @@ data class StreamUploadResult(
 private suspend fun PeerClient.requireJwt(peerId: String): String =
     secureStorage.getPeerToken(peerId)?.jwt ?: error("No stored token for peer $peerId")
 
+private suspend fun PeerClient.requireSuccess(
+    response: HttpResponse,
+    peerId: String,
+    action: String
+) {
+    if (response.status.isSuccess()) return
+    if (response.status == HttpStatusCode.Unauthorized) {
+        runCatching { secureStorage.removeTrustedPeer(peerId) }
+        onPeerRejected?.invoke(peerId)
+    }
+    error("$action failed (${response.status}): ${response.bodyAsText()}")
+}
+
+
 suspend fun PeerClient.createTransferOffer(
     host: String, port: Int = 8080, peerId: String, offer: TransferOfferRequest
 ): TransferSessionResponse {
@@ -44,9 +60,8 @@ suspend fun PeerClient.createTransferOffer(
         contentType(ContentType.Application.Json)
         setBody(offer)
     }
-    if (!response.status.isSuccess()) {
-        error("Offer failed (${response.status}): ${response.bodyAsText()}")
-    }
+    requireSuccess(response, peerId, "Offer")
+
     return response.body()
 }
 
@@ -57,9 +72,8 @@ suspend fun PeerClient.getTransferStatus(
     val response = client.get("http://$host:$port/api/v1/transfers/$transferId") {
         header(HttpHeaders.Authorization, "Bearer $jwt")
     }
-    if (!response.status.isSuccess()) {
-        error("Status check failed (${response.status}): ${response.bodyAsText()}")
-    }
+    requireSuccess(response, peerId, "Status check")
+
     return response.body()
 }
 
@@ -104,9 +118,8 @@ suspend fun PeerClient.uploadFile(
         })
     }
 
-    if (!response.status.isSuccess()) {
-        error("Upload failed (${response.status}): ${response.bodyAsText()}")
-    }
+    requireSuccess(response, peerId, "Upload")
+
     return StreamUploadResult(
         serverResponse = response.body(), localSha256 = digest.digestHex()
     )
@@ -125,9 +138,8 @@ suspend fun PeerClient.completeTransfer(
         contentType(ContentType.Application.Json)
         setBody(CompleteTransferRequest(expectedChecksums))
     }
-    if (!response.status.isSuccess()) {
-        error("Complete failed (${response.status}): ${response.bodyAsText()}")
-    }
+    requireSuccess(response, peerId, "Complete")
+
     return response.body()
 }
 
@@ -139,3 +151,14 @@ suspend fun PeerClient.cancelTransfer(
         header(HttpHeaders.Authorization, "Bearer $jwt")
     }
 }
+
+suspend fun PeerClient.notifyUnpair(host: String, port: Int = 8080, jwt: String) {
+    client.delete("http://$host:$port/api/v1/peers/me") {
+        header(HttpHeaders.Authorization, "Bearer $jwt")
+        timeout {
+            requestTimeoutMillis = 3_000
+            socketTimeoutMillis = 3_000
+        }
+    }
+}
+

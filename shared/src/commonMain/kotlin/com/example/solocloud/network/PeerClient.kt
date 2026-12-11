@@ -31,6 +31,10 @@ data class PairedPeer(
 class PeerClient(
     internal val secureStorage: SecureStorage, internal val client: HttpClient = defaultHttpClient()
 ) {
+    @Volatile
+    var onPeerRejected: ((peerId: String) -> Unit)? = null
+
+
     suspend fun fetchIdentity(host: String, port: Int = 8080): DeviceIdentity {
         val response = client.get("http://$host:$port/api/v1/identity")
         if (!response.status.isSuccess()) {

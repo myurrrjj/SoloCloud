@@ -18,6 +18,7 @@ import com.example.solocloud.dto.DeviceIdentity
 import com.example.solocloud.dto.TrustedPeer
 import com.example.solocloud.identity.DesktopDeviceIdentity
 import com.example.solocloud.network.PeerClient
+import com.example.solocloud.network.notifyUnpair
 import com.example.solocloud.network.pairBidirectional
 import com.example.solocloud.storage.SecureStorage
 import com.example.solocloud.transfer.JvmFileSource
@@ -77,6 +78,21 @@ fun main() = application {
                 statusBanner = "Paired with ${peer.identity.name}!"
             }
         }
+        peerClient.onPeerRejected = { peerId ->
+            val knownName = trustedPeers.firstOrNull { it.identity.id == peerId }?.identity?.name
+            scope.launch {
+                pairedPeerIds =
+                    runCatching { storage.listPairedPeerIds() }.getOrDefault(emptySet())
+                trustedPeers =
+                    runCatching { storage.listTrustedPeers() }.getOrDefault(emptyList())
+                statusBanner = if (knownName != null) {
+                    "$knownName revoked this pairing. Pair again to reconnect."
+                } else {
+                    "A paired device revoked this pairing."
+                }
+            }
+        }
+
         runCatching {
             val runtime = receiver.start(ReceiverOptions(bindToLan = true))
             receiver.transferStore?.let { transferManager.attachReceiverStore(it) }
@@ -164,19 +180,27 @@ fun main() = application {
                     }
                 }
             },
-            onRemoveTrustedPeer = { peerId ->
+            onRemoveTrustedPeer = { peerId, host, port ->
                 scope.launch {
+                    val staleToken = runCatching { storage.getPeerToken(peerId)?.jwt }.getOrNull()
                     runCatching { storage.removeTrustedPeer(peerId) }
                     pairedPeerIds =
                         runCatching { storage.listPairedPeerIds() }.getOrDefault(emptySet())
                     trustedPeers =
                         runCatching { storage.listTrustedPeers() }.getOrDefault(emptyList())
-                    statusBanner = "Trusted device removed"
+                    statusBanner = "Device unpaired"
+                    if (staleToken != null && host != null) {
+                        scope.launch {
+                            runCatching { peerClient.notifyUnpair(host, port ?: 8080, staleToken) }
+                        }
+                    }
                 }
             },
+
+
             onAcceptTransfer = { transferManager.acceptIncoming(it) },
             onDeclineTransfer = { transferManager.declineIncoming(it) },
-            onCancelTransfer = { transferManager.cancel(it) }
+            onCancelTransfer = { transferManager.cancel(it) },
         )
     }
 }

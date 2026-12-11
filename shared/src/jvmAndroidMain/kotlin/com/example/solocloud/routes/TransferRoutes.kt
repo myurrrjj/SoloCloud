@@ -390,8 +390,15 @@ fun Route.transferRoutes(store: TransferSessionStore) {
                     return@put
                 }
 
-                val result = store.receiveFile(session, fileId, call.receiveChannel())
-                call.respond(result)
+                try {
+                    val result = store.receiveFile(session, fileId, call.receiveChannel())
+                    call.respond(result)
+                } catch (e: IllegalStateException) {
+                    call.respond(
+                        HttpStatusCode.Conflict,
+                        ApiError("TRANSFER_ABORTED", e.message ?: "Transfer aborted")
+                    )
+                }
             }
 
             post("/{id}/complete") {

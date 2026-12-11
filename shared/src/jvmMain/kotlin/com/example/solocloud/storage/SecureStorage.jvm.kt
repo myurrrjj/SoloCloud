@@ -31,8 +31,10 @@ private data class SecurePayload(
     val serverConfig: ServerConfig? = null,
     val jwtSecret: String? = null,
     val peerTokens: Map<String, AuthToken> = emptyMap(),
-    val trustedPeers: Map<String, TrustedPeer> = emptyMap()
+    val trustedPeers: Map<String, TrustedPeer> = emptyMap(),
+    val revokedPeers: Set<String> = emptySet()
 )
+
 
 actual class SecureStorage internal constructor(
     private val appDir: Path
@@ -315,21 +317,32 @@ actual class SecureStorage internal constructor(
 
     actual suspend fun saveTrustedPeer(peer: TrustedPeer) {
         updatePayload {
-            it.copy(trustedPeers = it.trustedPeers + (peer.identity.id to peer))
+            it.copy(
+                trustedPeers = it.trustedPeers + (peer.identity.id to peer),
+                revokedPeers = it.revokedPeers - peer.identity.id
+            )
         }
-    }
-
-    actual suspend fun listTrustedPeers(): List<TrustedPeer> = withStorageLock {
-        readPayload().trustedPeers.values.sortedByDescending { it.pairedAtMillis }
     }
 
     actual suspend fun removeTrustedPeer(peerId: String) {
         updatePayload {
             it.copy(
-                peerTokens = it.peerTokens - peerId, trustedPeers = it.trustedPeers - peerId
+                peerTokens = it.peerTokens - peerId,
+                trustedPeers = it.trustedPeers - peerId,
+                revokedPeers = it.revokedPeers + peerId
             )
         }
     }
+
+    actual suspend fun isPeerRevoked(peerId: String): Boolean = withStorageLock {
+        peerId in readPayload().revokedPeers
+    }
+
+
+    actual suspend fun listTrustedPeers(): List<TrustedPeer> = withStorageLock {
+        readPayload().trustedPeers.values.sortedByDescending { it.pairedAtMillis }
+    }
+
 
     actual suspend fun saveServerConfig(
         config: ServerConfig

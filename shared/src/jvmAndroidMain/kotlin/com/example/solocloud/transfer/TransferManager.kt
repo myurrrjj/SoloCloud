@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 
 enum class TransferDirection { OUTGOING, INCOMING }
 
@@ -98,6 +99,8 @@ class TransferManager(
 
         val job = scope.launch {
             var transferId: String? = null
+            var watcher: Job? = null
+            val cancelReason = AtomicReference<String?>(null)
             try {
                 val remote = peerClient.fetchIdentity(host, port)
                 val activePeerId = remote.id
@@ -147,9 +150,24 @@ class TransferManager(
                 val checksums = mutableMapOf<String, String>()
                 var completedPriorBytes = 0L
                 var lastUiUpdate = 0L
-
                 updateById(id) { it.copy(phase = TransferPhase.TRANSFERRING) }
 
+                watcher = scope.launch {
+                    while (true) {
+                        delay(STATUS_POLL_MS)
+                        val remoteStatus = runCatching {
+                            peerClient.getTransferStatus(host, port, activePeerId, id).status
+                        }.getOrNull() ?: continue
+                        val peerStopped =
+                            remoteStatus == TransferDecision.CANCELLED || remoteStatus == TransferDecision.DECLINED || remoteStatus == TransferDecision.FAILED
+                        if (!peerStopped) continue
+                        cancelReason.compareAndSet(
+                            null, "$activePeerName stopped this transfer"
+                        )
+                        outgoingJobs[id]?.cancel()
+                        break
+                    }
+                }
                 for ((idx, source) in sources.withIndex()) {
                     val fileId = offered[idx].fileId
                     updateById(id) { it.copy(currentFileName = source.name) }
@@ -200,11 +218,13 @@ class TransferManager(
                         it.copy(
                             phase = TransferPhase.CANCELLED,
                             speedBytesPerSec = 0L,
-                            etaSeconds = null
+                            etaSeconds = null,
+                            errorMessage = cancelReason.get()
                         )
                     }
                 }
                 throw e
+
             } catch (e: Exception) {
                 System.err.println("SoloCloud transfer error: ${e.message}")
                 e.printStackTrace()
@@ -227,16 +247,18 @@ class TransferManager(
                             fileNames = sources.map { it.name },
                             totalBytes = totalBytes,
                             phase = TransferPhase.FAILED,
-                            errorMessage = e.message ?: "Transfer failed"
+                            errorMessage = cancelReason.get() ?: e.message ?: "Transfer failed"
                         )
                     )
                 }
             } finally {
+                watcher?.cancel()
                 transferId?.let {
                     outgoingJobs.remove(it)
                     outgoingTargets.remove(it)
                 }
             }
+
         }
         job.start()
     }
@@ -367,6 +389,8 @@ class TransferManager(
     companion object {
         const val UI_THROTTLE_MS = 250L
         const val MAX_SNAPSHOTS = 50
+        const val STATUS_POLL_MS = 1000L
+
 
     }
 }

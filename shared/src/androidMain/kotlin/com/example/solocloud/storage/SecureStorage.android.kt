@@ -72,6 +72,12 @@ actual class SecureStorage(context: Context) {
         return json.decodeFromString(raw)
     }
 
+    private fun readRevokedPeers(): Set<String> {
+        val raw = preferences.getString(KEY_REVOKED_PEERS, null) ?: return emptySet()
+        return json.decodeFromString(raw)
+    }
+
+
     actual suspend fun saveToken(token: String) {
         withStorageLock {
             preferences.edit().putString(KEY_TOKEN, token).commitOrThrow()
@@ -117,26 +123,36 @@ actual class SecureStorage(context: Context) {
     actual suspend fun saveTrustedPeer(peer: TrustedPeer) {
         withStorageLock {
             val updated = readTrustedPeers() + (peer.identity.id to peer)
+            val revoked = readRevokedPeers() - peer.identity.id
             preferences.edit()
                 .putString(KEY_TRUSTED_PEERS, json.encodeToString(updated))
+                .putString(KEY_REVOKED_PEERS, json.encodeToString(revoked))
                 .commitOrThrow()
         }
-    }
-
-    actual suspend fun listTrustedPeers(): List<TrustedPeer> = withStorageLock {
-        readTrustedPeers().values.sortedByDescending { it.pairedAtMillis }
     }
 
     actual suspend fun removeTrustedPeer(peerId: String) {
         withStorageLock {
             val updatedTokens = readPeerTokens() - peerId
             val updatedPeers = readTrustedPeers() - peerId
+            val revoked = readRevokedPeers() + peerId
             preferences.edit()
                 .putString(KEY_PEER_TOKENS, json.encodeToString(updatedTokens))
                 .putString(KEY_TRUSTED_PEERS, json.encodeToString(updatedPeers))
+                .putString(KEY_REVOKED_PEERS, json.encodeToString(revoked))
                 .commitOrThrow()
         }
     }
+
+    actual suspend fun isPeerRevoked(peerId: String): Boolean = withStorageLock {
+        peerId in readRevokedPeers()
+    }
+
+
+    actual suspend fun listTrustedPeers(): List<TrustedPeer> = withStorageLock {
+        readTrustedPeers().values.sortedByDescending { it.pairedAtMillis }
+    }
+
 
     actual suspend fun saveServerConfig(
         config: ServerConfig
@@ -180,5 +196,7 @@ actual class SecureStorage(context: Context) {
         const val KEY_TOKEN = "jwt_token"
         const val KEY_SERVER_CONFIG = "server_config"
         const val KEY_JWT_SECRET = "jwt_secret"
+        const val KEY_REVOKED_PEERS = "revoked_peers"
+
     }
 }

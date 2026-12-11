@@ -74,7 +74,7 @@ class AndroidReceiver(
             install(ContentNegotiation) {
                 json()
             }
-            installPeerAuth(manager)
+            installPeerAuth(manager, secureStorage)
 
             routing {
                 get("/health") {

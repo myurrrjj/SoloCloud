@@ -125,7 +125,7 @@ fun Application.module(
     install(ContentNegotiation) {
         json()
     }
-    installPeerAuth(jwtManager)
+    installPeerAuth(jwtManager, secureStorage)
     routing {
         get("/health") {
             call.respond(

@@ -81,7 +81,7 @@ fun SoloCloudApp(
     onDisablePairing: () -> Unit,
     onPairPeer: (host: String, port: Int, token: String) -> Unit,
     onPickAndSendFiles: (host: String, port: Int, peerId: String) -> Unit,
-    onRemoveTrustedPeer: (peerId: String) -> Unit,
+    onRemoveTrustedPeer: (peerId: String, host: String?, port: Int?) -> Unit,
     onAcceptTransfer: (String) -> Unit,
     onDeclineTransfer: (String) -> Unit,
     onCancelTransfer: (String) -> Unit
@@ -294,7 +294,7 @@ private fun DevicesPane(
     onDisablePairing: () -> Unit,
     onPairPeer: (host: String, port: Int, token: String) -> Unit,
     onSendFiles: (host: String, port: Int, peerId: String) -> Unit,
-    onRemoveTrustedPeer: (peerId: String) -> Unit,
+    onRemoveTrustedPeer: (peerId: String, host: String?, port: Int?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -303,7 +303,11 @@ private fun DevicesPane(
         AppHeader(state)
         LocalDeviceHeroCard(state, onEnablePairing, onDisablePairing)
         NearbyDevicesSection(
-            state = state, onPair = onPairPeer, onSendFiles = onSendFiles
+            state = state,
+            onPair = onPairPeer,
+            onSendFiles = onSendFiles,
+            onRemoveTrustedPeer = onRemoveTrustedPeer
+
         )
         StatusBanner(statusBanner = state.statusBanner)
         OfflineTrustedSection(
@@ -336,8 +340,10 @@ private fun DevicesPane(
 private fun NearbyDevicesSection(
     state: SoloCloudUiState,
     onPair: (host: String, port: Int, token: String) -> Unit,
-    onSendFiles: (host: String, port: Int, peerId: String) -> Unit
+    onSendFiles: (host: String, port: Int, peerId: String) -> Unit,
+    onRemoveTrustedPeer: (peerId: String, host: String?, port: Int?) -> Unit
 ) {
+
     val devices = state.discoveredDevices
 
     Column(
@@ -359,8 +365,10 @@ private fun NearbyDevicesSection(
                     device = device,
                     isTrusted = device.identity.id in state.pairedPeerIds,
                     onPair = onPair,
-                    onSendFiles = onSendFiles
+                    onSendFiles = onSendFiles,
+                    onRemoveTrustedPeer = onRemoveTrustedPeer
                 )
+
             }
         }
     }
@@ -371,7 +379,9 @@ private fun NearbyDeviceCard(
     device: DiscoveredDevice,
     isTrusted: Boolean,
     onPair: (host: String, port: Int, token: String) -> Unit,
-    onSendFiles: (host: String, port: Int, peerId: String) -> Unit
+    onSendFiles: (host: String, port: Int, peerId: String) -> Unit,
+    onRemoveTrustedPeer: (peerId: String, host: String?, port: Int?) -> Unit
+
 ) {
     var expanded by remember(device.identity.id) { mutableStateOf(false) }
     var tokenInput by remember(device.identity.id) { mutableStateOf("") }
@@ -411,15 +421,28 @@ private fun NearbyDeviceCard(
         }
 
         if (isTrusted) {
-            BouncyPillButton(
-                text = "Send Files",
-                color = SoloColors.Secondary,
-                textColor = SoloColors.OnSecondary,
-                glyph = SoloGlyph.SEND,
-                height = 46.dp,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { onSendFiles(device.host, device.port, device.identity.id) })
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BouncyPillButton(
+                    text = "Send Files",
+                    color = SoloColors.Secondary,
+                    textColor = SoloColors.OnSecondary,
+                    glyph = SoloGlyph.SEND,
+                    height = 46.dp,
+                    modifier = Modifier.weight(1.5f),
+                    onClick = { onSendFiles(device.host, device.port, device.identity.id) })
+                BouncyPillButton(
+                    text = "Unpair",
+                    color = SoloColors.ErrorContainer,
+                    textColor = SoloColors.OnErrorContainer,
+                    glyph = SoloGlyph.CLOSE,
+                    height = 46.dp,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        onRemoveTrustedPeer(device.identity.id, device.host, device.port)
+                    })
+            }
         } else {
+
             BouncyPillButton(
                 text = if (expanded) "Cancel Pairing" else "Pair",
                 color = if (expanded) SoloColors.SurfaceHighest else SoloColors.PrimaryContainer,
@@ -472,7 +495,9 @@ private fun NearbyDeviceCard(
 
 @Composable
 private fun OfflineTrustedSection(
-    state: SoloCloudUiState, onRemoveTrustedPeer: (peerId: String) -> Unit
+    state: SoloCloudUiState,
+    onRemoveTrustedPeer: (peerId: String, host: String?, port: Int?) -> Unit
+
 ) {
     val onlineIds = state.discoveredDevices.map { it.identity.id }.toSet()
     val offline = state.trustedPeers.filter { it.identity.id !in onlineIds }
@@ -492,7 +517,12 @@ private fun OfflineTrustedSection(
 
         offline.forEach { peer ->
             OfflineTrustedRow(
-                peer = peer, onRemove = { onRemoveTrustedPeer(peer.identity.id) })
+                peer = peer, onRemove = {
+                    onRemoveTrustedPeer(
+                        peer.identity.id, peer.lastKnownHost, peer.lastKnownPort
+                    )
+                })
+
         }
     }
 }
@@ -835,8 +865,8 @@ private fun LocalDeviceHeroCard(
             )
             Box(
                 modifier = Modifier.clip(CircleShape).background(
-                        if (state.receiverRunning) SoloColors.SecondaryContainer
-                        else SoloColors.TertiaryContainer
+                    if (state.receiverRunning) SoloColors.SecondaryContainer
+                    else SoloColors.TertiaryContainer
                 ).padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
