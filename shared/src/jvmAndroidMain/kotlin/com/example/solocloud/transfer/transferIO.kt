@@ -19,6 +19,7 @@ interface IncomingFileHandle {
 
 interface IncomingFileSink {
     fun createFile(fileName: String, mimeType: String?): IncomingFileHandle
+    fun hasSpaceFor(bytes: Long): Boolean = true
 }
 
 internal fun MessageDigest.digestHex(): String =

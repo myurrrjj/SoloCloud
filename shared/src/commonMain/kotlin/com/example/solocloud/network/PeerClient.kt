@@ -1,5 +1,6 @@
 package com.example.solocloud.network
 
+import com.example.solocloud.auth.PeerTokenInspector
 import com.example.solocloud.dto.AuthToken
 import com.example.solocloud.dto.DeviceIdentity
 import com.example.solocloud.dto.PairingRequest
@@ -69,9 +70,14 @@ class PeerClient(
         }
 
         val pairingResponse: PairingResponse = response.body()
+        val claims = PeerTokenInspector.inspect(
+            pairingResponse.jwt, localDeviceId, remoteIdentity.id
+        ) ?: error("Pairing failed: peer returned a token that is not valid for this device")
+
         secureStorage.savePeerToken(
-            peerId = remoteIdentity.id, token = AuthToken(
-                jwt = pairingResponse.jwt, expiresAt = pairingResponse.expiresAt
+            peerId = remoteIdentity.id,
+            token = AuthToken(
+                jwt = pairingResponse.jwt, expiresAt = claims.expiresAtMillis
             )
         )
         secureStorage.saveTrustedPeer(

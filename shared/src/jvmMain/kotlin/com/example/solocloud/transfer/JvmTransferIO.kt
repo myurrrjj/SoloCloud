@@ -23,6 +23,12 @@ class JvmIncomingFileSink(
     private val destinationDir: Path
 ) : IncomingFileSink {
 
+    override fun hasSpaceFor(bytes: Long): Boolean = runCatching {
+        val probe = if (Files.exists(destinationDir)) destinationDir
+        else destinationDir.toAbsolutePath().parent
+        probe != null && Files.getFileStore(probe).usableSpace >= bytes
+    }.getOrDefault(true)
+
     override fun createFile(fileName: String, mimeType: String?): IncomingFileHandle {
         val safeName = FileNameSanitizer.sanitize(fileName)
         Files.createDirectories(destinationDir)

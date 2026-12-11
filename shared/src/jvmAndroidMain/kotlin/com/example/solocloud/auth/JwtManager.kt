@@ -11,9 +11,9 @@ import kotlin.io.encoding.Base64
 
 class JwtManager(
     secret: String,
-    receiverId: String
+    val receiverId: String
 ) {
-    private val issuer = "solocloud-peer-v1:$receiverId"
+    private val issuer = PeerTokenInspector.issuerFor(receiverId)
 
     private val key = Keys.hmacShaKeyFor(
         Decoders.BASE64URL.decode(secret)
@@ -64,7 +64,7 @@ class JwtManager(
     }
 
     companion object {
-        const val TOKEN_LIFETIME_MILLIS = 30L * 24 * 60 * 60 * 1000
+        const val TOKEN_LIFETIME_MILLIS = PeerTokenInspector.TOKEN_LIFETIME_MILLIS
 
         fun generateSecret(): String {
             val bytes = ByteArray(32)

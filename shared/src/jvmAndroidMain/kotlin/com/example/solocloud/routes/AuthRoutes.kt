@@ -3,7 +3,9 @@ package com.example.solocloud.routes
 import com.example.solocloud.auth.JwtManager
 import com.example.solocloud.auth.PEER_AUTH
 import com.example.solocloud.auth.PairingManager
+import com.example.solocloud.auth.PeerTokenInspector
 import com.example.solocloud.dto.ApiError
+import com.example.solocloud.dto.AuthToken
 import com.example.solocloud.dto.DeviceIdentity
 import com.example.solocloud.dto.DevicePlatform
 import com.example.solocloud.dto.DeviceType
@@ -45,10 +47,28 @@ fun Route.authRoutes(
         if (initiatorIdentity != null && initiatorIdentity.id != deviceId) {
             call.respond(
                 HttpStatusCode.BadRequest,
-                ApiError("IDENTITY_MISMATCG", "Initiator identity does not match device ID")
+                ApiError("IDENTITY_MISMATCH", "Initiator identity does not match device ID")
             )
             return@post
         }
+
+        val reciprocal = request.reciprocalToken
+        val reciprocalClaims = reciprocal?.let { token ->
+            PeerTokenInspector.inspect(
+                token = token.jwt,
+                expectedSubject = jwtManager.receiverId,
+                expectedIssuerId = deviceId
+            )
+        }
+        if (reciprocal != null && reciprocalClaims == null) {
+            call.respond(
+                HttpStatusCode.BadRequest, ApiError(
+                    "INVALID_RECIPROCAL_TOKEN", "Reciprocal token is not valid for this device"
+                )
+            )
+            return@post
+        }
+
         if (!pairingManager.consume(request.pairingToken)) {
             call.respond(
                 HttpStatusCode.Unauthorized,
@@ -56,14 +76,18 @@ fun Route.authRoutes(
             )
             return@post
         }
+
         val expiresAt = System.currentTimeMillis() + JwtManager.TOKEN_LIFETIME_MILLIS
         val jwt = jwtManager.createToken(deviceId, expiresAt)
 
-        val reciprocal = request.reciprocalToken
-        if (secureStorage != null && reciprocal != null) {
-            secureStorage.savePeerToken(deviceId, reciprocal)
+        if (secureStorage != null && reciprocal != null && reciprocalClaims != null) {
+            secureStorage.savePeerToken(
+                deviceId,
+                AuthToken(jwt = reciprocal.jwt, expiresAt = reciprocalClaims.expiresAtMillis)
+            )
             val peerIdentity = initiatorIdentity ?: DeviceIdentity(
-                id = deviceId, name = "Peer ${deviceId.take(8)}",
+                id = deviceId,
+                name = "Peer ${deviceId.take(8)}",
                 platform = DevicePlatform.UNKNOWN,
                 type = DeviceType.UNKNOWN
             )

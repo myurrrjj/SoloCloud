@@ -27,13 +27,7 @@ import java.util.concurrent.ConcurrentHashMap
 enum class TransferDirection { OUTGOING, INCOMING }
 
 enum class TransferPhase {
-    PENDING_ACCEPTANCE,
-    TRANSFERRING,
-    VERIFYING,
-    COMPLETED,
-    DECLINED,
-    CANCELLED,
-    FAILED
+    PENDING_ACCEPTANCE, TRANSFERRING, VERIFYING, COMPLETED, DECLINED, CANCELLED, FAILED
 }
 
 data class TransferSnapshot(
@@ -75,16 +69,13 @@ class TransferManager(
         store.onSessionUpdated = { session -> syncIncoming(session) }
     }
 
-    fun acceptIncoming(transferId: String): Boolean =
-        attachedStore?.accept(transferId) ?: false
+    fun acceptIncoming(transferId: String): Boolean = attachedStore?.accept(transferId) ?: false
 
-    fun declineIncoming(transferId: String): Boolean =
-        attachedStore?.decline(transferId) ?: false
+    fun declineIncoming(transferId: String): Boolean = attachedStore?.decline(transferId) ?: false
 
     fun sendFiles(
         host: String,
         port: Int,
-        peerId: String,
         peerName: String,
         localDeviceName: String,
         sources: List<FileSource>
@@ -133,7 +124,6 @@ class TransferManager(
                     )
                 )
 
-                // Wait for receiver consent
                 var status = created.status
                 while (status == TransferDecision.PENDING) {
                     delay(500L)
@@ -147,9 +137,7 @@ class TransferManager(
                     }
                     updateById(id) {
                         it.copy(
-                            phase = terminal,
-                            speedBytesPerSec = 0L,
-                            etaSeconds = null
+                            phase = terminal, speedBytesPerSec = 0L, etaSeconds = null
                         )
                     }
                     return@launch
@@ -193,7 +181,6 @@ class TransferManager(
                     checksums[fileId] = result.localSha256
                 }
 
-                // Finalize & verify SHA-256 on receiver
                 updateById(id) {
                     it.copy(
                         transferredBytes = completedPriorBytes,
@@ -261,13 +248,23 @@ class TransferManager(
                 runCatching { peerClient.cancelTransfer(host, port, peerId, transferId) }
             }
         }
-        attachedStore?.let { store ->
-            store.listPending() // no-op check; look up via existing state below
+        attachedStore?.cancelById(transferId)
+
+        updateById(transferId) { snapshot ->
+            if (snapshot.phase.isFinished()) {
+                snapshot
+            } else {
+                snapshot.copy(
+                    phase = TransferPhase.CANCELLED, speedBytesPerSec = 0L, etaSeconds = null
+                )
+
+            }
         }
-        updateById(transferId) {
-            it.copy(phase = TransferPhase.CANCELLED, speedBytesPerSec = 0L, etaSeconds = null)
-        }
+
     }
+
+    private fun TransferPhase.isFinished(): Boolean =
+        this == TransferPhase.COMPLETED || this == TransferPhase.FAILED || this == TransferPhase.DECLINED || this == TransferPhase.CANCELLED
 
     private fun syncIncoming(session: ActiveTransferSession) {
         val slots = session.files.values.toList()
@@ -306,17 +303,29 @@ class TransferManager(
                 etaSeconds = eta,
                 phase = phase,
                 currentFileName = slots.firstOrNull { !it.completed }?.safeName,
-                savedPaths = slots.mapNotNull { it.savedPath }
-            )
+                savedPaths = slots.mapNotNull { it.savedPath })
         )
     }
 
     private fun upsert(snapshot: TransferSnapshot) {
         _transfers.update { list ->
             val idx = list.indexOfFirst { it.transferId == snapshot.transferId }
-            if (idx >= 0) list.toMutableList().apply { set(idx, snapshot) }
+            val merged = if (idx >= 0) list.toMutableList().apply { set(idx, snapshot) }
             else listOf(snapshot) + list
+            pruneFinishedSnapshots(merged)
+
         }
+    }
+
+    fun pruneFinishedSnapshots(list: List<TransferSnapshot>): List<TransferSnapshot> {
+        if (list.size <= MAX_SNAPSHOTS) return list
+        val working = list.toMutableList()
+        var index = working.lastIndex
+        while (working.size > MAX_SNAPSHOTS && index >= 0) {
+            if (working[index].phase.isFinished()) working.removeAt(index)
+            index--
+        }
+        return working
     }
 
     private fun updateById(transferId: String, transform: (TransferSnapshot) -> TransferSnapshot) {
@@ -338,9 +347,7 @@ class TransferManager(
             }
             val dt = nowMs - lastTimeMs
             if (dt < UI_THROTTLE_MS) return emaSpeed to computeEta(
-                currentBytes,
-                totalBytes,
-                emaSpeed
+                currentBytes, totalBytes, emaSpeed
             )
 
             val deltaBytes = (currentBytes - lastBytes).coerceAtLeast(0L)
@@ -359,5 +366,7 @@ class TransferManager(
 
     companion object {
         const val UI_THROTTLE_MS = 250L
+        const val MAX_SNAPSHOTS = 50
+
     }
 }

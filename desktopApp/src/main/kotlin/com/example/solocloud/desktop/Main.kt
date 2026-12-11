@@ -15,6 +15,7 @@ import com.example.solocloud.ReceiverOptions
 import com.example.solocloud.SoloCloudReceiver
 import com.example.solocloud.discovery.JmDnsDiscovery
 import com.example.solocloud.dto.DeviceIdentity
+import com.example.solocloud.dto.TrustedPeer
 import com.example.solocloud.identity.DesktopDeviceIdentity
 import com.example.solocloud.network.PeerClient
 import com.example.solocloud.network.pairBidirectional
@@ -46,6 +47,7 @@ fun main() = application {
     var receiverRunning by remember { mutableStateOf(false) }
     var activeToken by remember { mutableStateOf<String?>(null) }
     var pairedPeerIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var trustedPeers by remember { mutableStateOf<List<TrustedPeer>>(emptyList()) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
 
     val transfers by transferManager.transfers.collectAsState()
@@ -62,12 +64,15 @@ fun main() = application {
 
     LaunchedEffect(Unit) {
         pairedPeerIds = runCatching { storage.listPairedPeerIds() }.getOrDefault(emptySet())
+        trustedPeers = runCatching { storage.listTrustedPeers() }.getOrDefault(emptyList())
         val identity = runCatching { DesktopDeviceIdentity().getIdentity() }.getOrNull()
         localIdentity = identity
         receiver.onPeerPaired = { peer ->
             scope.launch {
                 pairedPeerIds =
                     runCatching { storage.listPairedPeerIds() }.getOrDefault(pairedPeerIds)
+                trustedPeers =
+                    runCatching { storage.listTrustedPeers() }.getOrDefault(trustedPeers)
                 activeToken = null
                 statusBanner = "Paired with ${peer.identity.name}!"
             }
@@ -107,6 +112,7 @@ fun main() = application {
                 receiverRunning = receiverRunning,
                 activePairingToken = activeToken,
                 pairedPeerIds = pairedPeerIds,
+                trustedPeers = trustedPeers,
                 discoveredDevices = discoveredDevices,
                 statusBanner = statusBanner,
                 transfers = transfers
@@ -137,11 +143,12 @@ fun main() = application {
                             peerClient.pair(host, port, token, identity.id)
                         }
                         pairedPeerIds = storage.listPairedPeerIds()
+                        trustedPeers = storage.listTrustedPeers()
                         "Paired with ${paired.response.serverName}!"
                     }.getOrElse { "Pair failed: ${it.message}" }
                 }
             },
-            onPickAndSendFiles = { host, port, peerId ->
+            onPickAndSendFiles = { host, port, _ ->
                 val myName = localIdentity?.name ?: "SoloCloud Desktop"
                 scope.launch {
                     val files = pickDesktopFiles()
@@ -150,12 +157,21 @@ fun main() = application {
                         transferManager.sendFiles(
                             host = host,
                             port = port,
-                            peerId = peerId,
                             peerName = host,
                             localDeviceName = myName,
                             sources = files.map { JvmFileSource(it) }
                         )
                     }
+                }
+            },
+            onRemoveTrustedPeer = { peerId ->
+                scope.launch {
+                    runCatching { storage.removeTrustedPeer(peerId) }
+                    pairedPeerIds =
+                        runCatching { storage.listPairedPeerIds() }.getOrDefault(emptySet())
+                    trustedPeers =
+                        runCatching { storage.listTrustedPeers() }.getOrDefault(emptyList())
+                    statusBanner = "Trusted device removed"
                 }
             },
             onAcceptTransfer = { transferManager.acceptIncoming(it) },

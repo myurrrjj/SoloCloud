@@ -16,6 +16,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.solocloud.discovery.AndroidNsdDiscovery
 import com.example.solocloud.dto.DeviceIdentity
+import com.example.solocloud.dto.TrustedPeer
 import com.example.solocloud.identity.AndroidDeviceIdentity
 import com.example.solocloud.network.AndroidReceiver
 import com.example.solocloud.network.PeerClient
@@ -52,23 +53,23 @@ class MainActivity : ComponentActivity() {
     private var receiverRunning by mutableStateOf(false)
     private var activeToken by mutableStateOf<String?>(null)
     private var pairedPeerIds by mutableStateOf<Set<String>>(emptySet())
+    private var trustedPeers by mutableStateOf<List<TrustedPeer>>(emptyList())
     private var statusBanner by mutableStateOf<String?>(null)
 
-    private var pendingSendTarget: Triple<String, Int, String>? = null
+    private var pendingSendTarget: Pair<String, Int>? = null
 
     private val pickFilesLauncher = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         val target = pendingSendTarget ?: return@registerForActivityResult
         if (uris.isEmpty()) return@registerForActivityResult
-        val (host, port, peerId) = target
+        val (host, port) = target
         val myName = localIdentity?.name ?: "SoloCloud Android"
         val sources = uris.map { AndroidUriFileSource(this, it) }
         statusBanner = "Sending ${sources.size} file(s)..."
         transferManager.sendFiles(
             host = host,
             port = port,
-            peerId = peerId,
             peerName = host,
             localDeviceName = myName,
             sources = sources
@@ -84,6 +85,8 @@ class MainActivity : ComponentActivity() {
             lifecycleScope.launch {
                 pairedPeerIds =
                     runCatching { secureStorage.listPairedPeerIds() }.getOrDefault(pairedPeerIds)
+                trustedPeers =
+                    runCatching { secureStorage.listTrustedPeers() }.getOrDefault(trustedPeers)
                 activeToken = null
                 statusBanner = "Paired with ${peer.identity.name}!"
             }
@@ -92,6 +95,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             pairedPeerIds =
                 runCatching { secureStorage.listPairedPeerIds() }.getOrDefault(emptySet())
+            trustedPeers =
+                runCatching { secureStorage.listTrustedPeers() }.getOrDefault(emptyList())
         }
 
         lifecycleScope.launch {
@@ -142,6 +147,7 @@ class MainActivity : ComponentActivity() {
                     receiverRunning = receiverRunning,
                     activePairingToken = activeToken,
                     pairedPeerIds = pairedPeerIds,
+                    trustedPeers = trustedPeers,
                     discoveredDevices = discoveredDevices,
                     statusBanner = statusBanner,
                     transfers = transfers
@@ -174,13 +180,24 @@ class MainActivity : ComponentActivity() {
                                 peerClient.pair(host, port, token, identity.id)
                             }
                             pairedPeerIds = secureStorage.listPairedPeerIds()
+                            trustedPeers = secureStorage.listTrustedPeers()
                             "Paired with ${paired.response.serverName}!"
                         }.getOrElse { "Pair failed: ${it.message}" }
                     }
                 },
-                onPickAndSendFiles = { host, port, peerId ->
-                    pendingSendTarget = Triple(host, port, peerId)
+                onPickAndSendFiles = { host, port, _ ->
+                    pendingSendTarget = host to port
                     pickFilesLauncher.launch(arrayOf("*/*"))
+                },
+                onRemoveTrustedPeer = { peerId ->
+                    lifecycleScope.launch {
+                        runCatching { secureStorage.removeTrustedPeer(peerId) }
+                        pairedPeerIds =
+                            runCatching { secureStorage.listPairedPeerIds() }.getOrDefault(emptySet())
+                        trustedPeers =
+                            runCatching { secureStorage.listTrustedPeers() }.getOrDefault(emptyList())
+                        statusBanner = "Trusted device removed"
+                    }
                 },
                 onAcceptTransfer = { transferManager.acceptIncoming(it) },
                 onDeclineTransfer = { transferManager.declineIncoming(it) },
