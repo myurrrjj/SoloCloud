@@ -13,9 +13,11 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.example.solocloud.ReceiverOptions
 import com.example.solocloud.SoloCloudReceiver
+import com.example.solocloud.discovery.JmDnsDiscovery
 import com.example.solocloud.dto.DeviceIdentity
 import com.example.solocloud.identity.DesktopDeviceIdentity
 import com.example.solocloud.network.PeerClient
+import com.example.solocloud.network.pairBidirectional
 import com.example.solocloud.storage.SecureStorage
 import com.example.solocloud.transfer.JvmFileSource
 import com.example.solocloud.transfer.TransferManager
@@ -34,9 +36,12 @@ fun main() = application {
     val receiver = remember { SoloCloudReceiver(storage) }
     val peerClient = remember { PeerClient(storage) }
     val transferManager = remember { TransferManager(peerClient) }
+    val discovery = remember { JmDnsDiscovery() }
     val scope = rememberCoroutineScope()
 
     var localIdentity by remember { mutableStateOf<DeviceIdentity?>(null) }
+    var localHost by remember { mutableStateOf<String?>(null) }
+    var localPort by remember { mutableStateOf(8080) }
     var receiverAddress by remember { mutableStateOf("Starting receiver...") }
     var receiverRunning by remember { mutableStateOf(false) }
     var activeToken by remember { mutableStateOf<String?>(null) }
@@ -44,16 +49,40 @@ fun main() = application {
     var statusBanner by remember { mutableStateOf<String?>(null) }
 
     val transfers by transferManager.transfers.collectAsState()
+    val discoveredDevices by discovery.devices.collectAsState()
+
+    LaunchedEffect(discoveredDevices) {
+        if (discoveredDevices.isNotEmpty()) {
+            println(
+                "SoloCloud mDNS discovered: " +
+                        discoveredDevices.joinToString { "${it.identity.name}@${it.host}:${it.port}" }
+            )
+        }
+    }
 
     LaunchedEffect(Unit) {
         pairedPeerIds = runCatching { storage.listPairedPeerIds() }.getOrDefault(emptySet())
-        localIdentity = runCatching { DesktopDeviceIdentity().getIdentity() }.getOrNull()
+        val identity = runCatching { DesktopDeviceIdentity().getIdentity() }.getOrNull()
+        localIdentity = identity
+        receiver.onPeerPaired = { peer ->
+            scope.launch {
+                pairedPeerIds =
+                    runCatching { storage.listPairedPeerIds() }.getOrDefault(pairedPeerIds)
+                activeToken = null
+                statusBanner = "Paired with ${peer.identity.name}!"
+            }
+        }
         runCatching {
             val runtime = receiver.start(ReceiverOptions(bindToLan = true))
             receiver.transferStore?.let { transferManager.attachReceiverStore(it) }
+            localHost = runtime.address
+            localPort = runtime.port
             receiverAddress =
                 "http://${runtime.address}:${runtime.port}  ·  Saves to ${runtime.rootFolder}"
             receiverRunning = true
+            if (identity != null) {
+                discovery.start(identity = identity, host = runtime.address, port = runtime.port)
+            }
         }.onFailure { e ->
             receiverAddress = "Receiver error: ${e.message}"
         }
@@ -62,6 +91,7 @@ fun main() = application {
     Window(
         onCloseRequest = {
             runBlocking {
+                runCatching { discovery.stop() }
                 runCatching { receiver.stop() }
                 runCatching { peerClient.close() }
             }
@@ -77,6 +107,7 @@ fun main() = application {
                 receiverRunning = receiverRunning,
                 activePairingToken = activeToken,
                 pairedPeerIds = pairedPeerIds,
+                discoveredDevices = discoveredDevices,
                 statusBanner = statusBanner,
                 transfers = transfers
             ),
@@ -88,10 +119,23 @@ fun main() = application {
                 activeToken = null
             },
             onPairPeer = { host, port, token ->
-                val myId = localIdentity?.id ?: return@SoloCloudApp
+                val identity = localIdentity ?: return@SoloCloudApp
+                val localJwt = receiver.jwtManager
                 scope.launch {
                     statusBanner = runCatching {
-                        val paired = peerClient.pair(host, port, token, myId)
+                        val paired = if (localJwt != null) {
+                            peerClient.pairBidirectional(
+                                host = host,
+                                port = port,
+                                pairingToken = token,
+                                localIdentity = identity,
+                                localHost = localHost,
+                                localPort = localPort,
+                                localJwtManager = localJwt
+                            )
+                        } else {
+                            peerClient.pair(host, port, token, identity.id)
+                        }
                         pairedPeerIds = storage.listPairedPeerIds()
                         "Paired with ${paired.response.serverName}!"
                     }.getOrElse { "Pair failed: ${it.message}" }

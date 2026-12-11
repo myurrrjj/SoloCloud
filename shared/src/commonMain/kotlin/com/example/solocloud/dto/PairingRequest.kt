@@ -8,5 +8,13 @@ data class PairingRequest(
     @SerialName("pairingToken")
     val pairingToken: String,
     @SerialName("deviceId")
-    val deviceId: String
+    val deviceId: String,
+    @SerialName("initiatorIdentity")
+    val initiatorIdentity: DeviceIdentity? = null,
+    @SerialName("initiatorHost")
+    val initiatorHost: String? = null,
+    @SerialName("initiatorPort")
+    val initiatorPort: Int? = null,
+    @SerialName("reciprocalToken")
+    val reciprocalToken: AuthToken? = null
 )

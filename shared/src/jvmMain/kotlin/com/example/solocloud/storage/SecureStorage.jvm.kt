@@ -2,6 +2,7 @@ package com.example.solocloud.storage
 
 import com.example.solocloud.dto.AuthToken
 import com.example.solocloud.dto.ServerConfig
+import com.example.solocloud.dto.TrustedPeer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -29,7 +30,8 @@ private data class SecurePayload(
     val token: String? = null,
     val serverConfig: ServerConfig? = null,
     val jwtSecret: String? = null,
-    val peerTokens: Map<String, AuthToken> = emptyMap()
+    val peerTokens: Map<String, AuthToken> = emptyMap(),
+    val trustedPeers: Map<String, TrustedPeer> = emptyMap()
 )
 
 actual class SecureStorage internal constructor(
@@ -309,6 +311,24 @@ actual class SecureStorage internal constructor(
 
     actual suspend fun listPairedPeerIds(): Set<String> = withStorageLock {
         readPayload().peerTokens.keys
+    }
+
+    actual suspend fun saveTrustedPeer(peer: TrustedPeer) {
+        updatePayload {
+            it.copy(trustedPeers = it.trustedPeers + (peer.identity.id to peer))
+        }
+    }
+
+    actual suspend fun listTrustedPeers(): List<TrustedPeer> = withStorageLock {
+        readPayload().trustedPeers.values.sortedByDescending { it.pairedAtMillis }
+    }
+
+    actual suspend fun removeTrustedPeer(peerId: String) {
+        updatePayload {
+            it.copy(
+                peerTokens = it.peerTokens - peerId, trustedPeers = it.trustedPeers - peerId
+            )
+        }
     }
 
     actual suspend fun saveServerConfig(

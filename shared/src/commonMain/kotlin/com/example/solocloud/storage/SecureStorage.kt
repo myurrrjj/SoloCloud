@@ -2,6 +2,7 @@ package com.example.solocloud.storage
 
 import com.example.solocloud.dto.AuthToken
 import com.example.solocloud.dto.ServerConfig
+import com.example.solocloud.dto.TrustedPeer
 
 class SecureStorageException(
     message: String, cause: Throwable? = null
@@ -16,6 +17,9 @@ expect class SecureStorage {
     suspend fun getPeerToken(peerId: String): AuthToken?
     suspend fun clearPeerToken(peerId: String)
     suspend fun listPairedPeerIds(): Set<String>
+    suspend fun saveTrustedPeer(peer: TrustedPeer)
+    suspend fun listTrustedPeers(): List<TrustedPeer>
+    suspend fun removeTrustedPeer(peerId: String)
     suspend fun saveServerConfig(config: ServerConfig)
     suspend fun getServerConfig(): ServerConfig?
     suspend fun saveJwtSecret(secret: String)

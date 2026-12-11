@@ -4,9 +4,14 @@ import com.example.solocloud.auth.JwtManager
 import com.example.solocloud.auth.PEER_AUTH
 import com.example.solocloud.auth.PairingManager
 import com.example.solocloud.dto.ApiError
+import com.example.solocloud.dto.DeviceIdentity
+import com.example.solocloud.dto.DevicePlatform
+import com.example.solocloud.dto.DeviceType
 import com.example.solocloud.dto.PairingRequest
 import com.example.solocloud.dto.PairingResponse
+import com.example.solocloud.dto.TrustedPeer
 import com.example.solocloud.dto.WhoAmIResponse
+import com.example.solocloud.storage.SecureStorage
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.auth.UserIdPrincipal
 import io.ktor.server.auth.authenticate
@@ -18,9 +23,12 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import java.util.UUID
 
-
 fun Route.authRoutes(
-    jwtManager: JwtManager, pairingManager: PairingManager, serverName: String
+    jwtManager: JwtManager,
+    pairingManager: PairingManager,
+    serverName: String,
+    secureStorage: SecureStorage? = null,
+    onPeerPaired: ((TrustedPeer) -> Unit)? = null
 ) {
     post("/pair") {
         val request = call.receive<PairingRequest>()
@@ -33,6 +41,14 @@ fun Route.authRoutes(
             )
             return@post
         }
+        val initiatorIdentity = request.initiatorIdentity
+        if (initiatorIdentity != null && initiatorIdentity.id != deviceId) {
+            call.respond(
+                HttpStatusCode.BadRequest,
+                ApiError("IDENTITY_MISMATCG", "Initiator identity does not match device ID")
+            )
+            return@post
+        }
         if (!pairingManager.consume(request.pairingToken)) {
             call.respond(
                 HttpStatusCode.Unauthorized,
@@ -42,6 +58,26 @@ fun Route.authRoutes(
         }
         val expiresAt = System.currentTimeMillis() + JwtManager.TOKEN_LIFETIME_MILLIS
         val jwt = jwtManager.createToken(deviceId, expiresAt)
+
+        val reciprocal = request.reciprocalToken
+        if (secureStorage != null && reciprocal != null) {
+            secureStorage.savePeerToken(deviceId, reciprocal)
+            val peerIdentity = initiatorIdentity ?: DeviceIdentity(
+                id = deviceId, name = "Peer ${deviceId.take(8)}",
+                platform = DevicePlatform.UNKNOWN,
+                type = DeviceType.UNKNOWN
+            )
+            val trustedPeer = TrustedPeer(
+                identity = peerIdentity,
+                lastKnownHost = request.initiatorHost,
+                lastKnownPort = request.initiatorPort,
+                pairedAtMillis = System.currentTimeMillis()
+            )
+            secureStorage.saveTrustedPeer(trustedPeer)
+            onPeerPaired?.invoke(trustedPeer)
+        }
+
+
         call.respond(
             PairingResponse(
                 jwt = jwt, expiresAt = expiresAt, serverName = serverName

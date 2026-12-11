@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.solocloud.dto.DeviceIdentity
+import com.example.solocloud.dto.DiscoveredDevice
 import com.example.solocloud.transfer.TransferSnapshot
 
 data class SoloCloudUiState(
@@ -52,6 +53,7 @@ data class SoloCloudUiState(
     val receiverRunning: Boolean = false,
     val activePairingToken: String? = null,
     val pairedPeerIds: Set<String> = emptySet(),
+    val discoveredDevices: List<DiscoveredDevice> = emptyList(),
     val statusBanner: String? = null,
     val transfers: List<TransferSnapshot> = emptyList()
 )

@@ -14,10 +14,12 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.example.solocloud.discovery.AndroidNsdDiscovery
 import com.example.solocloud.dto.DeviceIdentity
 import com.example.solocloud.identity.AndroidDeviceIdentity
 import com.example.solocloud.network.AndroidReceiver
 import com.example.solocloud.network.PeerClient
+import com.example.solocloud.network.pairBidirectional
 import com.example.solocloud.storage.SecureStorage
 import com.example.solocloud.transfer.AndroidIncomingFileSink
 import com.example.solocloud.transfer.AndroidUriFileSource
@@ -41,8 +43,11 @@ class MainActivity : ComponentActivity() {
     }
     private val peerClient by lazy { PeerClient(secureStorage) }
     private val transferManager by lazy { TransferManager(peerClient) }
+    private val discovery by lazy { AndroidNsdDiscovery(applicationContext) }
 
     private var localIdentity by mutableStateOf<DeviceIdentity?>(null)
+    private var localHost: String? = null
+    private val localPort = 8080
     private var receiverAddress by mutableStateOf("Starting receiver...")
     private var receiverRunning by mutableStateOf(false)
     private var activeToken by mutableStateOf<String?>(null)
@@ -75,6 +80,14 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         transferManager.attachReceiverStore(receiver.transferStore)
+        receiver.onPeerPaired = { peer ->
+            lifecycleScope.launch {
+                pairedPeerIds =
+                    runCatching { secureStorage.listPairedPeerIds() }.getOrDefault(pairedPeerIds)
+                activeToken = null
+                statusBanner = "Paired with ${peer.identity.name}!"
+            }
+        }
 
         lifecycleScope.launch {
             pairedPeerIds =
@@ -88,15 +101,18 @@ class MainActivity : ComponentActivity() {
                     val identity = AndroidDeviceIdentity(this@MainActivity).getIdentity()
                     localIdentity = identity
 
-                    val ip = withContext(Dispatchers.IO) { detectLocalIpv4() } ?: "0.0.0.0"
-                    Log.i("SoloCloud", "2. Detected IP: $ip, starting receiver")
-                    receiverAddress = "Starting on http://$ip:8080..."
+                    val ip = withContext(Dispatchers.IO) { detectLocalIpv4() }
+                    localHost = ip
+                    val displayIp = ip ?: "0.0.0.0"
+                    Log.i("SoloCloud", "2. Detected IP: $displayIp, starting receiver")
+                    receiverAddress = "Starting on http://$displayIp:$localPort..."
 
-                    receiver.start(identity = identity, host = "0.0.0.0", port = 8080)
-                    Log.i("SoloCloud", "3. Receiver started on $ip:8080")
+                    receiver.start(identity = identity, host = "0.0.0.0", port = localPort)
+                    Log.i("SoloCloud", "3. Receiver started on $displayIp:$localPort")
 
-                    receiverAddress = "http://$ip:8080  ·  Downloads/SoloCloud"
+                    receiverAddress = "http://$displayIp:$localPort  ·  Downloads/SoloCloud"
                     receiverRunning = true
+                    discovery.start(identity = identity, host = ip, port = localPort)
                     awaitCancellation()
                 } catch (e: CancellationException) {
                     throw e
@@ -108,6 +124,7 @@ class MainActivity : ComponentActivity() {
                     activeToken = null
                     receiverRunning = false
                     withContext(NonCancellable) {
+                        discovery.stop()
                         receiver.stop()
                     }
                 }
@@ -116,6 +133,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val transfers by transferManager.transfers.collectAsState()
+            val discoveredDevices by discovery.devices.collectAsState()
 
             SoloCloudApp(
                 state = SoloCloudUiState(
@@ -124,6 +142,7 @@ class MainActivity : ComponentActivity() {
                     receiverRunning = receiverRunning,
                     activePairingToken = activeToken,
                     pairedPeerIds = pairedPeerIds,
+                    discoveredDevices = discoveredDevices,
                     statusBanner = statusBanner,
                     transfers = transfers
                 ),
@@ -137,10 +156,23 @@ class MainActivity : ComponentActivity() {
                     activeToken = null
                 },
                 onPairPeer = { host, port, token ->
-                    val myId = localIdentity?.id ?: return@SoloCloudApp
+                    val identity = localIdentity ?: return@SoloCloudApp
+                    val localJwt = receiver.jwtManager
                     lifecycleScope.launch {
                         statusBanner = runCatching {
-                            val paired = peerClient.pair(host, port, token, myId)
+                            val paired = if (localJwt != null) {
+                                peerClient.pairBidirectional(
+                                    host = host,
+                                    port = port,
+                                    pairingToken = token,
+                                    localIdentity = identity,
+                                    localHost = localHost,
+                                    localPort = localPort,
+                                    localJwtManager = localJwt
+                                )
+                            } else {
+                                peerClient.pair(host, port, token, identity.id)
+                            }
                             pairedPeerIds = secureStorage.listPairedPeerIds()
                             "Paired with ${paired.response.serverName}!"
                         }.getOrElse { "Pair failed: ${it.message}" }
@@ -163,7 +195,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun detectLocalIpv4(): String? {
-        // Prefer Android's ConnectivityManager (reliable on Android 11+)
         val cm = getSystemService(ConnectivityManager::class.java)
         val linkProps = cm?.getLinkProperties(cm.activeNetwork)
         val cmIp = linkProps?.linkAddresses
@@ -173,7 +204,6 @@ class MainActivity : ComponentActivity() {
             ?.hostAddress
         if (cmIp != null) return cmIp
 
-        // Fallback to NetworkInterface
         val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
         return interfaces
             .filter { it.isUp && !it.isLoopback }

@@ -6,6 +6,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.example.solocloud.dto.AuthToken
 import com.example.solocloud.dto.ServerConfig
+import com.example.solocloud.dto.TrustedPeer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -66,6 +67,11 @@ actual class SecureStorage(context: Context) {
         return json.decodeFromString(raw)
     }
 
+    private fun readTrustedPeers(): Map<String, TrustedPeer> {
+        val raw = preferences.getString(KEY_TRUSTED_PEERS, null) ?: return emptyMap()
+        return json.decodeFromString(raw)
+    }
+
     actual suspend fun saveToken(token: String) {
         withStorageLock {
             preferences.edit().putString(KEY_TOKEN, token).commitOrThrow()
@@ -108,6 +114,30 @@ actual class SecureStorage(context: Context) {
         readPeerTokens().keys
     }
 
+    actual suspend fun saveTrustedPeer(peer: TrustedPeer) {
+        withStorageLock {
+            val updated = readTrustedPeers() + (peer.identity.id to peer)
+            preferences.edit()
+                .putString(KEY_TRUSTED_PEERS, json.encodeToString(updated))
+                .commitOrThrow()
+        }
+    }
+
+    actual suspend fun listTrustedPeers(): List<TrustedPeer> = withStorageLock {
+        readTrustedPeers().values.sortedByDescending { it.pairedAtMillis }
+    }
+
+    actual suspend fun removeTrustedPeer(peerId: String) {
+        withStorageLock {
+            val updatedTokens = readPeerTokens() - peerId
+            val updatedPeers = readTrustedPeers() - peerId
+            preferences.edit()
+                .putString(KEY_PEER_TOKENS, json.encodeToString(updatedTokens))
+                .putString(KEY_TRUSTED_PEERS, json.encodeToString(updatedPeers))
+                .commitOrThrow()
+        }
+    }
+
     actual suspend fun saveServerConfig(
         config: ServerConfig
     ) {
@@ -145,6 +175,7 @@ actual class SecureStorage(context: Context) {
     private companion object {
         val processMutex = Mutex()
         const val KEY_PEER_TOKENS = "peer_tokens"
+        const val KEY_TRUSTED_PEERS = "trusted_peers"
         const val PREFERENCES_NAME = "solocloud_secure_storage"
         const val KEY_TOKEN = "jwt_token"
         const val KEY_SERVER_CONFIG = "server_config"

@@ -4,6 +4,7 @@ import com.example.solocloud.dto.AuthToken
 import com.example.solocloud.dto.DeviceIdentity
 import com.example.solocloud.dto.PairingRequest
 import com.example.solocloud.dto.PairingResponse
+import com.example.solocloud.dto.TrustedPeer
 import com.example.solocloud.dto.WhoAmIResponse
 import com.example.solocloud.storage.SecureStorage
 import io.ktor.client.HttpClient
@@ -38,14 +39,28 @@ class PeerClient(
     }
 
     suspend fun pair(
-        host: String, port: Int = 8080, pairingToken: String, localDeviceId: String
+        host: String,
+        port: Int = 8080,
+        pairingToken: String,
+        localDeviceId: String,
+        localIdentity: DeviceIdentity? = null,
+        localHost: String? = null,
+        localPort: Int? = null,
+        reciprocalToken: AuthToken? = null,
+        prefetchedIdentity: DeviceIdentity? = null,
+        pairedAtMillis: Long = 0L
     ): PairedPeer {
-        val remoteIdentity = fetchIdentity(host, port)
+        val remoteIdentity = prefetchedIdentity ?: fetchIdentity(host, port)
         val response = client.post("http://$host:$port/api/v1/pair") {
             contentType(ContentType.Application.Json)
             setBody(
                 PairingRequest(
-                    pairingToken = pairingToken, deviceId = localDeviceId
+                    pairingToken = pairingToken,
+                    deviceId = localDeviceId,
+                    initiatorIdentity = localIdentity,
+                    initiatorHost = localHost,
+                    initiatorPort = localPort,
+                    reciprocalToken = reciprocalToken
                 )
             )
         }
@@ -57,6 +72,14 @@ class PeerClient(
         secureStorage.savePeerToken(
             peerId = remoteIdentity.id, token = AuthToken(
                 jwt = pairingResponse.jwt, expiresAt = pairingResponse.expiresAt
+            )
+        )
+        secureStorage.saveTrustedPeer(
+            TrustedPeer(
+                identity = remoteIdentity,
+                lastKnownHost = host,
+                lastKnownPort = port,
+                pairedAtMillis = pairedAtMillis
             )
         )
         return PairedPeer(identity = remoteIdentity, response = pairingResponse)

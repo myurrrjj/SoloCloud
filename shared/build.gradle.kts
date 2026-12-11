@@ -54,6 +54,7 @@ kotlin {
 
         jvmMain.dependencies {
             implementation(libs.ktor.clientCio)
+            implementation(libs.jmdns)
             implementation(libs.ktor.serverCore)
             implementation(libs.ktor.serverAuth)
             implementation(libs.jjwt.api)

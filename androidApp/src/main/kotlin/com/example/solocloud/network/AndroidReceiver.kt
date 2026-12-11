@@ -5,6 +5,7 @@ import com.example.solocloud.auth.JwtManager
 import com.example.solocloud.auth.PairingManager
 import com.example.solocloud.auth.installPeerAuth
 import com.example.solocloud.dto.DeviceIdentity
+import com.example.solocloud.dto.TrustedPeer
 import com.example.solocloud.routes.TransferSessionStore
 import com.example.solocloud.routes.authRoutes
 import com.example.solocloud.routes.transferRoutes
@@ -21,16 +22,28 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class AndroidReceiver(
     private val secureStorage: SecureStorage,
     sink: IncomingFileSink
 ) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pairingManager = PairingManager()
     val transferStore = TransferSessionStore(sink)
     private var server: EmbeddedServer<*, *>? = null
+
+    @Volatile
+    var jwtManager: JwtManager? = null
+        private set
+
+    @Volatile
+    var onPeerPaired: ((TrustedPeer) -> Unit)? = null
 
     fun enablePairing(): ActivePairing = pairingManager.enablePairing()
 
@@ -42,14 +55,17 @@ class AndroidReceiver(
         identity: DeviceIdentity,
         host: String = "127.0.0.1",
         port: Int = 8080
-    ) = withContext(Dispatchers.IO) {
-        if (server != null) return@withContext
-        val jwtManager = JwtManager(
-            secret = secureStorage.getOrCreateJwtSecret {
-                JwtManager.generateSecret()
-            },
-            receiverId = identity.id
-        )
+    ) {
+        if (server != null) return
+        val manager = withContext(Dispatchers.IO) {
+            JwtManager(
+                secret = secureStorage.getOrCreateJwtSecret {
+                    JwtManager.generateSecret()
+                },
+                receiverId = identity.id
+            )
+        }
+        jwtManager = manager
         val newServer = embeddedServer(
             CIO,
             host = host,
@@ -58,7 +74,7 @@ class AndroidReceiver(
             install(ContentNegotiation) {
                 json()
             }
-            installPeerAuth(jwtManager)
+            installPeerAuth(manager)
 
             routing {
                 get("/health") {
@@ -71,21 +87,28 @@ class AndroidReceiver(
                     }
 
                     authRoutes(
-                        jwtManager = jwtManager,
+                        jwtManager = manager,
                         pairingManager = pairingManager,
-                        serverName = identity.name
+                        serverName = identity.name,
+                        secureStorage = secureStorage,
+                        onPeerPaired = { peer -> onPeerPaired?.invoke(peer) }
                     )
                     transferRoutes(transferStore)
                 }
             }
         }
-        try {
-            newServer.startSuspend(wait = false)
-            server = newServer
-        } catch (e: Exception) {
-            runCatching { newServer.stop(0, 1000) }
-            throw e
+        val started = CompletableDeferred<Unit>()
+        scope.launch {
+            try {
+                newServer.startSuspend(wait = false)
+                server = newServer
+                started.complete(Unit)
+            } catch (e: Exception) {
+                runCatching { newServer.stop(0, 1000) }
+                started.completeExceptionally(e)
+            }
         }
+        started.await()
     }
 
     suspend fun stop() = withContext(Dispatchers.IO) {

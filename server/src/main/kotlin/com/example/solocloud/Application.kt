@@ -4,8 +4,10 @@ import com.example.solocloud.auth.JwtManager
 import com.example.solocloud.auth.PairingManager
 import com.example.solocloud.auth.installPeerAuth
 import com.example.solocloud.dto.DeviceIdentity
+import com.example.solocloud.dto.TrustedPeer
 import com.example.solocloud.identity.DesktopDeviceIdentity
 import com.example.solocloud.network.PeerClient
+import com.example.solocloud.network.pairBidirectional
 import com.example.solocloud.routes.TransferSessionStore
 import com.example.solocloud.routes.authRoutes
 import com.example.solocloud.routes.transferRoutes
@@ -70,8 +72,20 @@ fun main(args: Array<String>) {
 
                         "pair" -> {
                             require(parts.size == 4) { "Usage: pair <host> <port> <token>" }
-                            val paired =
+                            val localJwt = receiver.jwtManager
+                            val paired = if (localJwt != null) {
+                                peerClient.pairBidirectional(
+                                    host = parts[1],
+                                    port = parts[2].toInt(),
+                                    pairingToken = parts[3],
+                                    localIdentity = identity,
+                                    localHost = runtime.address,
+                                    localPort = runtime.port,
+                                    localJwtManager = localJwt
+                                )
+                            } else {
                                 peerClient.pair(parts[1], parts[2].toInt(), parts[3], identity.id)
+                            }
                             println("Paired with ${paired.response.serverName} (peerId=${paired.identity.id})")
                         }
 
@@ -104,7 +118,9 @@ fun Application.module(
     jwtManager: JwtManager,
     pairingManager: PairingManager,
     identity: DeviceIdentity,
-    transferStore: TransferSessionStore? = null
+    transferStore: TransferSessionStore? = null,
+    secureStorage: SecureStorage? = null,
+    onPeerPaired: ((TrustedPeer) -> Unit)? = null
 ) {
     install(ContentNegotiation) {
         json()
@@ -122,9 +138,11 @@ fun Application.module(
             }
 
             authRoutes(
-                jwtManager,
-                pairingManager,
-                identity.name
+                jwtManager = jwtManager,
+                pairingManager = pairingManager,
+                serverName = identity.name,
+                secureStorage = secureStorage,
+                onPeerPaired = onPeerPaired
             )
 
             transferStore?.let { transferRoutes(it) }

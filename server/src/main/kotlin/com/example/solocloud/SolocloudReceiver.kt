@@ -3,6 +3,7 @@ package com.example.solocloud
 import com.example.solocloud.auth.ActivePairing
 import com.example.solocloud.auth.JwtManager
 import com.example.solocloud.auth.PairingManager
+import com.example.solocloud.dto.TrustedPeer
 import com.example.solocloud.identity.DesktopDeviceIdentity
 import com.example.solocloud.routes.TransferSessionStore
 import com.example.solocloud.storage.SecureStorage
@@ -27,6 +28,14 @@ class SoloCloudReceiver(
     @Volatile
     var transferStore: TransferSessionStore? = null
         private set
+
+    @Volatile
+    var jwtManager: JwtManager? = null
+        private set
+
+    @Volatile
+    var onPeerPaired: ((TrustedPeer) -> Unit)? = null
+
     private val mutex = Mutex()
     private var server: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>? =
         null
@@ -51,11 +60,12 @@ class SoloCloudReceiver(
                 val runtime = bootstrapper.bootstrap(options)
                 val identity = DesktopDeviceIdentity().getIdentity()
 
-                val jwtManager = JwtManager(
+                val manager = JwtManager(
                     secret = secureStorage.getOrCreateJwtSecret {
                         JwtManager.generateSecret()
                     }, receiverId = identity.id
                 )
+                jwtManager = manager
                 val store = TransferSessionStore(
                     sink = JvmIncomingFileSink(Path.of(runtime.rootFolder))
                 )
@@ -63,7 +73,15 @@ class SoloCloudReceiver(
                 val newServer = io.ktor.server.engine.embeddedServer(
                     Netty, host = runtime.address, port = runtime.port
                 ) {
-                    module(runtime, jwtManager, pairingManager, identity, store)
+                    module(
+                        state = runtime,
+                        jwtManager = manager,
+                        pairingManager = pairingManager,
+                        identity = identity,
+                        transferStore = store,
+                        secureStorage = secureStorage,
+                        onPeerPaired = { peer -> onPeerPaired?.invoke(peer) }
+                    )
                 }
                 server = newServer
                 newServer.start(wait = false)
